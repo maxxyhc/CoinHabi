@@ -403,9 +403,18 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     setLedgerCurrencyPref(stored && (supportedCurrencies as readonly string[]).includes(stored) ? stored as Currency : null);
   }, [userId]);
 
-  function changeLedgerCurrency(nextCurrency: Currency) {
+  async function changeLedgerCurrency(nextCurrency: Currency) {
     setLedgerCurrencyPref(nextCurrency);
     window.localStorage.setItem(`ledgerCurrency:${userId}`, nextCurrency);
+    if (demo || !supabase || !userId) return;
+    const { error: settingsError } = await supabase
+      .from("user_settings")
+      .upsert({ ledger_currency: nextCurrency, user_id: userId }, { onConflict: "user_id" });
+    if (settingsError) {
+      setError(settingsError.message.includes("ledger_currency")
+        ? "Please run supabase/migrations/0022_ledger_currency.sql in Supabase SQL Editor."
+        : settingsError.message);
+    }
   }
 
   useEffect(() => {
@@ -545,6 +554,12 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       if (storedCurrency && (supportedCurrencies as readonly string[]).includes(storedCurrency)) {
         setDisplayCurrency(storedCurrency as Currency);
         window.localStorage.setItem(`displayCurrency:${user.id}`, storedCurrency);
+      }
+      // The account copy wins over this browser's, so every device opens in the last choice.
+      const storedLedgerCurrency = settingsData?.ledger_currency;
+      if (storedLedgerCurrency && (supportedCurrencies as readonly string[]).includes(storedLedgerCurrency)) {
+        setLedgerCurrencyPref(storedLedgerCurrency as Currency);
+        window.localStorage.setItem(`ledgerCurrency:${user.id}`, storedLedgerCurrency);
       }
     }
 
