@@ -10,12 +10,10 @@ export async function middleware(request: NextRequest) {
   const isAuthConfirmation = request.nextUrl.pathname.startsWith("/auth/confirm");
   const isResetPassword = request.nextUrl.pathname.startsWith("/reset-password");
   const isApi = request.nextUrl.pathname.startsWith("/api/");
-  // Cron routes authenticate with CRON_SECRET, not a user session.
-  const isCron = request.nextUrl.pathname.startsWith("/api/cron/");
   // iOS Shortcuts authenticate with the personal key from Settings.
   const isShortcut = request.nextUrl.pathname.startsWith("/api/shortcuts/");
 
-  if (isDemo || isAuthConfirmation || isResetPassword || isCron || isShortcut) {
+  if (isDemo || isAuthConfirmation || isResetPassword || isShortcut) {
     return response;
   }
 
