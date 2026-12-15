@@ -89,7 +89,9 @@ import {
   getRecordSaleLabel,
 } from "@/components/investment-ledger";
 import { MoneyProvider, useMoney } from "@/components/money-context";
-import { createMoney, formatCurrencyBuckets, formatCurrentPrice, type MoneyFmt } from "@/lib/money";
+import { LedgerCurrencySelect, SaveToast } from "@/components/ledger-ui";
+import { ApplePayAutoLog } from "@/components/apple-pay-autolog";
+import { createLedgerMoney, createMoney, formatCurrencyBuckets, formatCurrentPrice, type MoneyFmt } from "@/lib/money";
 import { createDemoData } from "@/lib/demo-data";
 import { BiometricLock } from "@/components/biometric-lock";
 import { authenticate, isBiometricAvailable, isNativePlatform } from "@/lib/biometric";
@@ -157,7 +159,7 @@ function createCashForm(currency: Currency): HoldingInput {
 
 const emptyCashflowForm: CashflowTransactionInput = {
   transaction_type: "expense",
-  amount: "0",
+  amount: "",
   currency: "USD",
   category: "food",
   description: "",
@@ -168,7 +170,7 @@ const emptyCashflowForm: CashflowTransactionInput = {
 
 const emptyRecurringForm: RecurringExpenseInput = {
   name: "",
-  amount: "0",
+  amount: "",
   currency: "USD",
   category: "subscription",
   frequency: "monthly",
@@ -184,11 +186,11 @@ const emptyRecurringForm: RecurringExpenseInput = {
 const emptyDebtForm: DebtInput = {
   name: "",
   debt_type: "credit_card",
-  original_principal: "0",
-  remaining_principal: "0",
+  original_principal: "",
+  remaining_principal: "",
   currency: "USD",
-  interest_rate: "0",
-  minimum_payment: "0",
+  interest_rate: "",
+  minimum_payment: "",
   next_payment_date: new Date().toISOString().slice(0, 10),
   lender: "",
   is_active: true,
@@ -198,7 +200,7 @@ const emptyDebtForm: DebtInput = {
 const emptyBudgetForm: MonthlyBudgetInput = {
   month: new Date().toISOString().slice(0, 7),
   category: "total",
-  amount: "0",
+  amount: "",
   currency: "USD",
   notes: "",
 };
@@ -241,12 +243,6 @@ const cashflowCategoryIcons = {
   side_income: HandCoins,
   transport: Car,
 };
-
-const paymentMethods = [
-  { en: "Credit card", value: "Credit card", zh: "信用卡" },
-  { en: "Cash", value: "Cash", zh: "現金" },
-  { en: "Bank transfer", value: "Transfer", zh: "轉帳" },
-] as const;
 
 const recurringCategories = [
   { id: "subscription", en: "Subscription", zh: "訂閱" },
@@ -304,12 +300,6 @@ function normalizePaymentMethod(value: string | null | undefined) {
   return "";
 }
 
-function getPaymentMethodLabel(value: string | null | undefined, locale: Locale) {
-  const normalized = normalizePaymentMethod(value);
-  const method = paymentMethods.find((option) => option.value === normalized);
-  if (!method) return tx(locale, "Not set");
-  return locale === "zh" ? method.zh : method.en;
-}
 
 
 export function PortfolioApp({ demo = false }: { demo?: boolean }) {
@@ -344,6 +334,10 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
   const [sellingHolding, setSellingHolding] = useState<EnrichedHolding | null>(null);
   const [portfolioName, setPortfolioName] = useState("");
   const [displayCurrency, setDisplayCurrency] = useState<Currency>("USD");
+  // The ledger keeps its own currency so switching the portfolio display currency never rewrites expense entry.
+  const [ledgerCurrencyPref, setLedgerCurrencyPref] = useState<Currency | null>(null);
+  const ledgerCurrency = ledgerCurrencyPref ?? displayCurrency;
+  const [notice, setNotice] = useState("");
   const [biometricLock, setBiometricLock] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [nativePlatform, setNativePlatform] = useState(false);
@@ -397,9 +391,32 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     if (!editingBudgetId) setBudgetForm((current) => ({ ...current, currency: nextCurrency }));
   }, [editingBudgetId, editingCashflowId, editingDebtId, editingRecurringId]);
 
+  const applyDefaultFormCurrencyRef = useRef(applyDefaultFormCurrency);
+  applyDefaultFormCurrencyRef.current = applyDefaultFormCurrency;
+  useEffect(() => {
+    applyDefaultFormCurrencyRef.current(ledgerCurrency);
+  }, [ledgerCurrency]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const stored = window.localStorage.getItem(`ledgerCurrency:${userId}`);
+    setLedgerCurrencyPref(stored && (supportedCurrencies as readonly string[]).includes(stored) ? stored as Currency : null);
+  }, [userId]);
+
+  function changeLedgerCurrency(nextCurrency: Currency) {
+    setLedgerCurrencyPref(nextCurrency);
+    window.localStorage.setItem(`ledgerCurrency:${userId}`, nextCurrency);
+  }
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 2400);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   async function changeDisplayCurrency(nextCurrency: Currency) {
+    if (!ledgerCurrencyPref && userId) changeLedgerCurrency(displayCurrency);
     setDisplayCurrency(nextCurrency);
-    applyDefaultFormCurrency(nextCurrency);
     window.localStorage.setItem(demo ? "displayCurrency:demo" : `displayCurrency:${userId}`, nextCurrency);
 
     if (demo) {
@@ -420,6 +437,10 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
   const money = useMemo<MoneyFmt>(
     () => createMoney(displayCurrency, market?.fx ?? 1 / 32),
     [displayCurrency, market],
+  );
+  const ledgerMoney = useMemo<MoneyFmt>(
+    () => createLedgerMoney(ledgerCurrency, market?.fx ?? 1 / 32),
+    [ledgerCurrency, market],
   );
 
   async function changePortfolioName(nextName: string) {
@@ -823,7 +844,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     setEditingCashflowId(null);
     setCashflowForm({
       ...emptyCashflowForm,
-      currency: displayCurrency,
+      currency: ledgerCurrency,
       transaction_date: new Date().toISOString().slice(0, 10),
     });
   }
@@ -832,7 +853,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     setEditingRecurringId(null);
     setRecurringForm({
       ...emptyRecurringForm,
-      currency: displayCurrency,
+      currency: ledgerCurrency,
       next_due_date: new Date().toISOString().slice(0, 10),
     });
   }
@@ -841,7 +862,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     setEditingDebtId(null);
     setDebtForm({
       ...emptyDebtForm,
-      currency: displayCurrency,
+      currency: ledgerCurrency,
       next_payment_date: new Date().toISOString().slice(0, 10),
     });
   }
@@ -851,7 +872,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     setBudgetForm({
       ...emptyBudgetForm,
       category: totalBudgetCategory,
-      currency: displayCurrency,
+      currency: ledgerCurrency,
       month: new Date().toISOString().slice(0, 7),
     });
   }
@@ -1052,21 +1073,21 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     await loadHoldings();
   }
 
-  async function saveCashflowTransaction(event: React.FormEvent<HTMLFormElement>) {
+  async function saveCashflowTransaction(event: React.FormEvent<HTMLFormElement>): Promise<boolean> {
     event.preventDefault();
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Changes are not saved."));
-      return;
+      return false;
     }
     if (!supabase || !userId) {
       setError("Supabase is not ready.");
-      return;
+      return false;
     }
 
     const amount = Number(cashflowForm.amount || 0);
     if (!Number.isFinite(amount) || amount <= 0) {
       setError(tx(locale, "Amount must be greater than 0."));
-      return;
+      return false;
     }
 
     const payload = {
@@ -1088,13 +1109,17 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     const { data: saved, error: saveError } = await query.select("id").single();
     if (saveError) {
       setError(saveError.message);
-      return;
+      return false;
     }
 
     if (!editingCashflowId && saved) queueFlowActivity(saved.id);
 
+    setError("");
+    setNotice(savedNotice(locale, editingCashflowId ? "updated" : cashflowForm.transaction_type));
+    hapticSuccess();
     resetCashflowForm();
     await loadHoldings();
+    return true;
   }
 
   async function saveRecurringExpense(event: React.FormEvent<HTMLFormElement>) {
@@ -1445,6 +1470,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
         refreshing={refreshing}
         transactions={cashflowTransactions}
         displayCurrency={displayCurrency}
+        ledgerCurrency={ledgerCurrency}
+        onLedgerCurrencyChange={changeLedgerCurrency}
         fx={market?.fx ?? 1 / 32}
         userEmail={userEmail}
         userId={userId}
@@ -1479,6 +1506,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
         onUpdateHolding={updateForm}
         onUpdateRecurring={updateRecurringForm}
       />
+      <SaveToast message={notice} />
       </BiometricLock>
     );
   }
@@ -1613,7 +1641,10 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           )}
 
           {activeTab === "cashflow" && (
+            <MoneyProvider money={ledgerMoney}>
             <CashflowView
+              ledgerCurrency={ledgerCurrency}
+              onLedgerCurrencyChange={changeLedgerCurrency}
               assetValue={totals.totalValue}
               cashValue={enriched.filter(h => h.asset_type === "cash").reduce((sum, h) => sum + h.valueUsd, 0)}
               budgetEditingId={editingBudgetId}
@@ -1650,6 +1681,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
               onUpdateForm={updateCashflowForm}
               onUpdateRecurringForm={updateRecurringForm}
             />
+            </MoneyProvider>
           )}
 
           {activeTab === "financialHealth" && (
@@ -1690,7 +1722,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           {activeTab === "earnings" && <EarningsCalendar holdings={enriched} locale={locale} />}
 
           {activeTab === "settings" && (
-            <SettingsView biometricAvailable={biometricAvailable} biometricLock={biometricLock} demo={demo} displayCurrency={displayCurrency} locale={locale} market={market} nativePlatform={nativePlatform} paymentReminders={paymentReminders} t={t} onBiometricLockChange={changeBiometricLock} onDeleteAccount={deleteAccount} onDisplayCurrencyChange={changeDisplayCurrency} onLocaleChange={changeLocale} onPaymentRemindersChange={changePaymentReminders} />
+            <SettingsView ledgerCurrency={ledgerCurrency} userId={userId} biometricAvailable={biometricAvailable} biometricLock={biometricLock} demo={demo} displayCurrency={displayCurrency} locale={locale} market={market} nativePlatform={nativePlatform} paymentReminders={paymentReminders} t={t} onBiometricLockChange={changeBiometricLock} onDeleteAccount={deleteAccount} onDisplayCurrencyChange={changeDisplayCurrency} onLocaleChange={changeLocale} onPaymentRemindersChange={changePaymentReminders} />
           )}
         </section>
       </div>
@@ -1702,6 +1734,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           onSubmit={recordInvestmentSale}
         />
       )}
+      <SaveToast message={notice} />
     </main>
     </BiometricLock>
     </MoneyProvider>
@@ -2571,6 +2604,8 @@ function ExpandedListModal({
 }
 
 function CashflowView({
+  ledgerCurrency,
+  onLedgerCurrencyChange,
   assetValue,
   cashValue,
   budgetEditingId,
@@ -2642,6 +2677,8 @@ function CashflowView({
   onUpdateDebtForm: <K extends keyof DebtInput>(key: K, value: DebtInput[K]) => void;
   onUpdateForm: <K extends keyof CashflowTransactionInput>(key: K, value: CashflowTransactionInput[K]) => void;
   onUpdateRecurringForm: <K extends keyof RecurringExpenseInput>(key: K, value: RecurringExpenseInput[K]) => void;
+  ledgerCurrency: Currency;
+  onLedgerCurrencyChange: (currency: Currency) => void;
 }) {
   const money = useMoney();
   const zh = locale === "zh";
@@ -2744,6 +2781,7 @@ function CashflowView({
             <span className="rounded-full bg-white/10 px-3 py-2 text-xs font-medium text-titanium">
               {overviewPeriodLabel}
             </span>
+            <LedgerCurrencySelect locale={locale} value={ledgerCurrency} onChange={onLedgerCurrencyChange} />
           </div>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
@@ -2852,25 +2890,15 @@ function CashflowView({
             <Field label={tx(locale, "Date")}>
               <input className="input-control focus-ring w-full px-3 text-ink" type="date" value={form.transaction_date} onChange={(event) => onUpdateForm("transaction_date", event.target.value)} required />
             </Field>
-            <Field label={tx(locale, "Currency")}>
-              <select className="input-control focus-ring w-full px-3 text-ink" value={form.currency} onChange={(event) => onUpdateForm("currency", event.target.value as Currency)}>
-                {supportedCurrencies.map((currency) => (
-                  <option key={currency} value={currency}>{currency}</option>
-                ))}
-              </select>
-            </Field>
           </div>
 
-          <Field label={tx(locale, "Amount")}>
+          <Field label={`${tx(locale, "Amount")} · ${form.currency}`}>
             <input
               className="input-control focus-ring w-full px-3 text-ink"
               inputMode="decimal"
               placeholder="0.00"
               type="text"
               value={form.amount}
-              onBlur={() => {
-                if (form.amount === "") onUpdateForm("amount", "0");
-              }}
               onChange={(event) => {
                 const next = sanitizeNumericInput(event.target.value, true);
                 if (next !== null) onUpdateForm("amount", next);
@@ -2914,19 +2942,6 @@ function CashflowView({
                 value={form.description}
                 onChange={(event) => onUpdateForm("description", event.target.value)}
               />
-            </Field>
-
-            <Field label={tx(locale, "Payment method")}>
-              <select
-                className="input-control focus-ring w-full px-3 text-ink"
-                value={form.payment_method}
-                onChange={(event) => onUpdateForm("payment_method", event.target.value)}
-              >
-                <option value="">{tx(locale, "Select payment method")}</option>
-                {paymentMethods.map((method) => (
-                  <option key={method.value} value={method.value}>{zh ? method.zh : method.en}</option>
-                ))}
-              </select>
             </Field>
           </div>
 
@@ -2999,13 +3014,12 @@ function CashflowView({
             </div>
           ) : (
             <div className="max-h-[430px] overflow-auto rounded-[18px] border border-line">
-              <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-panel text-xs uppercase tracking-[0.08em] text-titanium">
                   <tr>
                     <th className="px-4 py-3">{tx(locale, "Date")}</th>
                     <th className="px-4 py-3">{tx(locale, "Description")}</th>
                     <th className="px-4 py-3">{tx(locale, "Category")}</th>
-                    <th className="px-4 py-3">{tx(locale, "Method")}</th>
                     <th className="px-4 py-3 text-right">{tx(locale, "Amount")}</th>
                     <th className="px-4 py-3 text-right"></th>
                   </tr>
@@ -3021,7 +3035,6 @@ function CashflowView({
                         </button>
                       </td>
                       <td className="px-4 py-4 text-titanium">{getCategoryLabel(transaction.category, locale)}</td>
-                      <td className="px-4 py-4 text-titanium">{getPaymentMethodLabel(transaction.payment_method, locale)}</td>
                       <td className={clsx("whitespace-nowrap px-4 py-4 text-right font-semibold", transaction.transaction_type === "income" ? "text-mint" : "text-rose")}>
                         {transaction.transaction_type === "income" ? "+" : "-"}{money.fmtAmountFull(transaction.amount, transaction.currency)}
                       </td>
@@ -3073,29 +3086,19 @@ function CashflowView({
             </Field>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={tx(locale, "Amount")}>
+              <Field label={`${tx(locale, "Amount")} · ${recurringForm.currency}`}>
                 <input
                   className="input-control focus-ring w-full px-3 text-ink"
                   inputMode="decimal"
                   placeholder="0.00"
                   type="text"
                   value={recurringForm.amount}
-                  onBlur={() => {
-                    if (recurringForm.amount === "") onUpdateRecurringForm("amount", "0");
-                  }}
                   onChange={(event) => {
                     const next = sanitizeNumericInput(event.target.value, true);
                     if (next !== null) onUpdateRecurringForm("amount", next);
                   }}
                   required
                 />
-              </Field>
-              <Field label={tx(locale, "Currency")}>
-                <select className="input-control focus-ring w-full px-3 text-ink" value={recurringForm.currency} onChange={(event) => onUpdateRecurringForm("currency", event.target.value as Currency)}>
-                  {supportedCurrencies.map((currency) => (
-                    <option key={currency} value={currency}>{currency}</option>
-                  ))}
-                </select>
               </Field>
             </div>
 
@@ -3115,19 +3118,6 @@ function CashflowView({
               <select className="input-control focus-ring w-full px-3 text-ink" value={recurringForm.category} onChange={(event) => onUpdateRecurringForm("category", event.target.value)}>
                 {recurringCategories.map((category) => (
                   <option key={category.id} value={category.id}>{zh ? category.zh : category.en}</option>
-                ))}
-              </select>
-            </Field>
-
-            <Field label={tx(locale, "Payment method")}>
-              <select
-                className="input-control focus-ring w-full px-3 text-ink"
-                value={recurringForm.payment_method}
-                onChange={(event) => onUpdateRecurringForm("payment_method", event.target.value)}
-              >
-                <option value="">{tx(locale, "Select payment method")}</option>
-                {paymentMethods.map((method) => (
-                  <option key={method.value} value={method.value}>{zh ? method.zh : method.en}</option>
                 ))}
               </select>
             </Field>
@@ -3239,7 +3229,7 @@ function CashflowView({
                       </div>
                     </div>
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-xs text-titanium">{getPaymentMethodLabel(expense.payment_method, locale)}</p>
+                      <span />
                       <div className="flex items-center gap-2">
                         {expense.is_subscription && daysUntil(expense.next_due_date) <= (expense.reminder_days ?? 3) && (
                           <span className="rounded-full bg-amber/10 px-2.5 py-1 text-xs text-amber">{tx(locale, "Due soon")}</span>
@@ -3352,29 +3342,22 @@ function CashflowView({
             </Field>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={tx(locale, "Original principal")}>
+              <Field label={`${tx(locale, "Original principal")} · ${debtForm.currency}`}>
                 <NumericInput value={debtForm.original_principal} onChange={(value) => onUpdateDebtForm("original_principal", value)} />
               </Field>
-              <Field label={tx(locale, "Remaining principal")}>
+              <Field label={`${tx(locale, "Remaining principal")} · ${debtForm.currency}`}>
                 <NumericInput value={debtForm.remaining_principal} onChange={(value) => onUpdateDebtForm("remaining_principal", value)} />
               </Field>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={tx(locale, "Currency")}>
-                <select className="input-control focus-ring w-full px-3 text-ink" value={debtForm.currency} onChange={(event) => onUpdateDebtForm("currency", event.target.value as Currency)}>
-                  {supportedCurrencies.map((currency) => (
-                    <option key={currency} value={currency}>{currency}</option>
-                  ))}
-                </select>
-              </Field>
               <Field label={tx(locale, "APR %")}>
                 <NumericInput value={debtForm.interest_rate} onChange={(value) => onUpdateDebtForm("interest_rate", value)} />
               </Field>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={tx(locale, "Monthly payment")}>
+              <Field label={`${tx(locale, "Monthly payment")} · ${debtForm.currency}`}>
                 <NumericInput value={debtForm.minimum_payment} onChange={(value) => onUpdateDebtForm("minimum_payment", value)} />
               </Field>
               <Field label={tx(locale, "Next payment date")}>
@@ -3573,15 +3556,8 @@ function CashflowView({
             )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={tx(locale, "Budget amount")}>
+              <Field label={`${tx(locale, "Budget amount")} · ${budgetForm.currency}`}>
                 <NumericInput value={budgetForm.amount} onChange={(value) => onUpdateBudgetForm("amount", value)} />
-              </Field>
-              <Field label={tx(locale, "Currency")}>
-                <select className="input-control focus-ring w-full px-3 text-ink" value={budgetForm.currency} onChange={(event) => onUpdateBudgetForm("currency", event.target.value as Currency)}>
-                  {supportedCurrencies.map((currency) => (
-                    <option key={currency} value={currency}>{currency}</option>
-                  ))}
-                </select>
               </Field>
             </div>
 
@@ -3671,7 +3647,7 @@ function CashflowView({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <button className="text-left" onClick={() => onEdit(transaction)} type="button">
                       <span className="block font-semibold text-ink">{transaction.description}</span>
-                      <span className="mt-1 block text-xs text-titanium">{formatDateOnly(transaction.transaction_date, locale)} · {getCategoryLabel(transaction.category, locale)} · {getPaymentMethodLabel(transaction.payment_method, locale)}</span>
+                      <span className="mt-1 block text-xs text-titanium">{formatDateOnly(transaction.transaction_date, locale)} · {getCategoryLabel(transaction.category, locale)}</span>
                       {transaction.notes && <span className="mt-1 block text-xs text-titanium">{transaction.notes}</span>}
                     </button>
                     <span className={clsx("font-semibold", transaction.transaction_type === "income" ? "text-mint" : "text-rose")}>
@@ -3730,7 +3706,7 @@ function CashflowView({
                     </div>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-xs text-titanium">{getPaymentMethodLabel(expense.payment_method, locale)}</p>
+                    <span />
                     <button
                       aria-label={zh ? `刪除 ${expense.name}` : `Delete ${expense.name}`}
                       className="focus-ring rounded-xl border border-line p-2 text-titanium transition hover:bg-rose/10 hover:text-rose"
@@ -4896,6 +4872,8 @@ function ContributionPanel({
 }
 
 function SettingsView({
+  ledgerCurrency,
+  userId,
   biometricAvailable,
   biometricLock,
   demo,
@@ -4925,6 +4903,8 @@ function SettingsView({
   onDisplayCurrencyChange: (currency: Currency) => void;
   onLocaleChange: (locale: Locale) => void;
   onPaymentRemindersChange: (next: boolean) => void;
+  ledgerCurrency: Currency;
+  userId: string;
 }) {
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -4944,6 +4924,7 @@ function SettingsView({
         <p className="mb-4 text-sm leading-6 text-titanium">{tx(locale, "Choose light, dark, or follow your device setting.")}</p>
         <ThemeToggle locale={locale} />
       </section>
+      <ApplePayAutoLog demo={demo} ledgerCurrency={ledgerCurrency} locale={locale} userId={userId} />
       <section className="glass-panel apple-card p-5">
         <div className="mb-5 flex items-center gap-2">
           <Languages size={20} style={{ color: "var(--accent)" }} />
@@ -6255,6 +6236,18 @@ function AllocationRow({ holding }: { holding: EnrichedHolding }) {
   );
 }
 
+const savedNoticeCopy: Record<Locale, Record<"income" | "expense" | "updated", string>> = {
+  en: { income: "Income added", expense: "Expense added", updated: "Record updated" },
+  es: { income: "Ingreso añadido", expense: "Gasto añadido", updated: "Registro actualizado" },
+  ja: { income: "収入を追加しました", expense: "支出を追加しました", updated: "記録を更新しました" },
+  ko: { income: "수입이 추가되었습니다", expense: "지출이 추가되었습니다", updated: "기록이 수정되었습니다" },
+  zh: { income: "收入已新增", expense: "支出已新增", updated: "紀錄已更新" },
+};
+
+function savedNotice(locale: Locale, kind: "income" | "expense" | "updated") {
+  return savedNoticeCopy[locale][kind];
+}
+
 function NumericInput({
   value,
   onChange,
@@ -6269,9 +6262,6 @@ function NumericInput({
       placeholder="0"
       type="text"
       value={value}
-      onBlur={() => {
-        if (value === "") onChange("0");
-      }}
       onChange={(event) => {
         const next = sanitizeNumericInput(event.target.value, true);
         if (next !== null) onChange(next);

@@ -43,7 +43,9 @@ import { StockSymbolSearch } from "@/components/stock-symbol-search";
 import { WalletTracker } from "@/components/wallet-tracker";
 import { getDictionary, localeNames, localeOrder, tx } from "@/lib/i18n";
 import { MoneyProvider, useMoney } from "@/components/money-context";
-import { createMoney, formatCurrencyBuckets, formatCurrentPrice, type MoneyFmt } from "@/lib/money";
+import { LedgerCurrencySelect } from "@/components/ledger-ui";
+import { ApplePayAutoLog } from "@/components/apple-pay-autolog";
+import { createLedgerMoney, createMoney, formatCurrencyBuckets, formatCurrentPrice, type MoneyFmt } from "@/lib/money";
 import { tapLight } from "@/lib/haptics";
 import { supportedCurrencies } from "@/lib/types";
 import {
@@ -104,6 +106,8 @@ type MobilePortfolioAppProps = {
   nativePlatform: boolean;
   paymentReminders: boolean;
   displayCurrency: Currency;
+  ledgerCurrency: Currency;
+  onLedgerCurrencyChange: (currency: Currency) => void;
   fx: CurrencyFxInput;
   userEmail: string;
   userId: string;
@@ -131,7 +135,7 @@ type MobilePortfolioAppProps = {
   onResetHolding: () => void;
   onResetCashHolding: () => void;
   onResetRecurring: () => void;
-  onSaveCashflow: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSaveCashflow: (event: React.FormEvent<HTMLFormElement>) => Promise<boolean>;
   onSaveDebt: (event: React.FormEvent<HTMLFormElement>) => void;
   onSaveHolding: (event: React.FormEvent<HTMLFormElement>) => void;
   onSaveRecurring: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -198,11 +202,13 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
     nativePlatform,
     paymentReminders,
     displayCurrency,
+    ledgerCurrency,
     fx,
     userEmail,
     userId,
   } = props;
   const money = useMemo<MoneyFmt>(() => createMoney(displayCurrency, fx), [displayCurrency, fx]);
+  const ledgerMoney = useMemo<MoneyFmt>(() => createLedgerMoney(ledgerCurrency, fx), [ledgerCurrency, fx]);
   const [tab, setTab] = useState<MobileTab>("home");
   const [holdingSheet, setHoldingSheet] = useState(false);
   const [cashflowSheet, setCashflowSheet] = useState(false);
@@ -310,7 +316,10 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
         )}
 
         {tab === "cashflow" && (
+          <MoneyProvider money={ledgerMoney}>
           <MobileCashflow
+            ledgerCurrency={ledgerCurrency}
+            onLedgerCurrencyChange={props.onLedgerCurrencyChange}
             assetValue={totals.totalValue}
               cashValue={enriched.filter(h => h.asset_type === "cash").reduce((sum, h) => sum + h.valueUsd, 0)}
             debts={debts}
@@ -343,6 +352,7 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
               setRecurringSheet(true);
             }}
           />
+          </MoneyProvider>
         )}
 
         {tab === "insights" && (
@@ -359,6 +369,8 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
 
         {tab === "more" && (
           <MobileMore
+            ledgerCurrency={ledgerCurrency}
+            userId={userId}
             biometricAvailable={biometricAvailable}
             biometricLock={biometricLock}
             nativePlatform={nativePlatform}
@@ -403,7 +415,9 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
           form={cashflowForm}
           locale={locale}
           onClose={() => setCashflowSheet(false)}
-          onSave={props.onSaveCashflow}
+          onSave={async (event) => {
+            if (await props.onSaveCashflow(event)) setCashflowSheet(false);
+          }}
           onUpdate={props.onUpdateCashflow}
         />
       )}
@@ -1195,6 +1209,8 @@ function MobileHoldings({
 }
 
 function MobileCashflow({
+  ledgerCurrency,
+  onLedgerCurrencyChange,
   assetValue,
   cashValue,
   debts,
@@ -1224,6 +1240,8 @@ function MobileCashflow({
   onDeleteRecurring: (id: string) => void;
   onEditDebt: (debt: Debt) => void;
   onEditRecurring: (expense: RecurringExpense) => void;
+  ledgerCurrency: Currency;
+  onLedgerCurrencyChange: (currency: Currency) => void;
 }) {
   const money = useMoney();
   const zh = locale === "zh";
@@ -1255,6 +1273,9 @@ function MobileCashflow({
 
   return (
     <div className="space-y-4">
+      <div className="flex justify-end">
+        <LedgerCurrencySelect locale={locale} value={ledgerCurrency} onChange={onLedgerCurrencyChange} />
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <MobileMetric icon={<TrendingUp size={18} />} label={tx(locale, "Monthly income")} tone="positive" value={formatCurrencyBuckets(money, buckets.income)} />
         <MobileMetric
@@ -1456,7 +1477,6 @@ function MobileCashflow({
                       <p className="truncate text-sm font-semibold text-ink">{transaction.description}</p>
                       <p className="mt-1 text-xs text-titanium">
                         {transaction.category}
-                        {transaction.payment_method ? ` · ${transaction.payment_method}` : ""}
                       </p>
                       {transaction.notes && <p className="mt-1 line-clamp-2 text-xs text-titanium">{transaction.notes}</p>}
                     </div>
@@ -1878,6 +1898,8 @@ function buildExpenseCategoryDonut(transactions: CashflowTransaction[], fx: Curr
 }
 
 function MobileMore({
+  ledgerCurrency,
+  userId,
   biometricAvailable,
   biometricLock,
   demo,
@@ -1913,6 +1935,8 @@ function MobileMore({
   onPaymentRemindersChange: (next: boolean) => void;
   onDeleteAccount: () => Promise<void>;
   onSignOut: () => void;
+  ledgerCurrency: Currency;
+  userId: string;
 }) {
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1992,6 +2016,7 @@ function MobileMore({
           </select>
         </div>
       </section>
+      <ApplePayAutoLog demo={demo} ledgerCurrency={ledgerCurrency} locale={locale} userId={userId} />
       <section className="rounded-[24px] border border-line bg-[var(--surface-raised)] p-4 shadow-[var(--shadow-soft)]">
         <p className="text-xs text-titanium">{demo ? "Demo mode" : tx(locale, "Signed in")}</p>
         <p className="mt-1 truncate text-sm font-medium text-ink">{demo ? (tx(locale, "Read-only sample data")) : userEmail}</p>
@@ -2261,21 +2286,12 @@ function MobileCashflowSheet({
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-[1fr_92px] gap-3">
-          <MobileField label={tx(locale, "Amount")}>
-            <input className="input-control w-full px-3 text-xl font-semibold" inputMode="decimal" type="text" value={form.amount} onChange={(event) => {
-              const next = cleanNumber(event.target.value);
-              if (next !== null) onUpdate("amount", next);
-            }} />
-          </MobileField>
-          <MobileField label={tx(locale, "Currency")}>
-            <select className="input-control w-full px-3" value={form.currency} onChange={(event) => onUpdate("currency", event.target.value as Currency)}>
-              {supportedCurrencies.map((currency) => (
-                <option key={currency} value={currency}>{currency}</option>
-              ))}
-            </select>
-          </MobileField>
-        </div>
+        <MobileField label={`${tx(locale, "Amount")} · ${form.currency}`}>
+          <input className="input-control w-full px-3 text-xl font-semibold" inputMode="decimal" placeholder="0" type="text" value={form.amount} onChange={(event) => {
+            const next = cleanNumber(event.target.value);
+            if (next !== null) onUpdate("amount", next);
+          }} />
+        </MobileField>
         <MobileField label={tx(locale, "Category")}>
           <select className="input-control w-full px-3" value={form.category} onChange={(event) => onUpdate("category", event.target.value)}>
             {categories.map((category) => <option key={category.id} value={category.id}>{tx(locale, category.en)}</option>)}
@@ -2289,16 +2305,6 @@ function MobileCashflowSheet({
         <MobileField label={tx(locale, "Date")}>
           <input className="input-control w-full px-3" type="date" value={form.transaction_date} onChange={(event) => onUpdate("transaction_date", event.target.value)} />
         </MobileField>
-        {form.transaction_type === "expense" && <>
-        <MobileField label={tx(locale, "Payment method")}>
-          <select className="input-control w-full px-3" value={form.payment_method} onChange={(event) => onUpdate("payment_method", event.target.value)}>
-            <option value="">{tx(locale, "Not set")}</option>
-            <option value="Credit card">{tx(locale, "Credit card")}</option>
-            <option value="Cash">{tx(locale, "Cash")}</option>
-            <option value="Transfer">{tx(locale, "Bank transfer")}</option>
-          </select>
-        </MobileField>
-        </>}
         <button className="primary-button min-h-12 w-full rounded-full font-semibold" type="submit">
           {tx(locale, "Save transaction")}
         </button>
@@ -2331,21 +2337,12 @@ function MobileRecurringSheet({
         <MobileField label={tx(locale, "Name")}>
           <input className="input-control w-full px-3" value={form.name} onChange={(event) => onUpdate("name", event.target.value)} required />
         </MobileField>
-        <div className="grid grid-cols-[1fr_92px] gap-3">
-          <MobileField label={tx(locale, "Amount")}>
-            <input className="input-control w-full px-3 text-lg font-semibold" inputMode="decimal" type="text" value={form.amount} onChange={(event) => {
-              const next = cleanNumber(event.target.value);
-              if (next !== null) onUpdate("amount", next);
-            }} />
-          </MobileField>
-          <MobileField label={tx(locale, "Currency")}>
-            <select className="input-control w-full px-3" value={form.currency} onChange={(event) => onUpdate("currency", event.target.value as Currency)}>
-              {supportedCurrencies.map((currency) => (
-                <option key={currency} value={currency}>{currency}</option>
-              ))}
-            </select>
-          </MobileField>
-        </div>
+        <MobileField label={`${tx(locale, "Amount")} · ${form.currency}`}>
+          <input className="input-control w-full px-3 text-lg font-semibold" inputMode="decimal" placeholder="0" type="text" value={form.amount} onChange={(event) => {
+            const next = cleanNumber(event.target.value);
+            if (next !== null) onUpdate("amount", next);
+          }} />
+        </MobileField>
         <div className="grid grid-cols-2 gap-3">
           <MobileField label={tx(locale, "Frequency")}>
             <select className="input-control w-full px-3" value={form.frequency} onChange={(event) => onUpdate("frequency", event.target.value as RecurringExpenseInput["frequency"])}>
@@ -2366,14 +2363,6 @@ function MobileRecurringSheet({
             <option value="phone">{tx(locale, "Phone")}</option>
             <option value="membership">{tx(locale, "Membership")}</option>
             <option value="other_recurring">{tx(locale, "Other")}</option>
-          </select>
-        </MobileField>
-        <MobileField label={tx(locale, "Payment method")}>
-          <select className="input-control w-full px-3" value={form.payment_method} onChange={(event) => onUpdate("payment_method", event.target.value)}>
-            <option value="">{tx(locale, "Not set")}</option>
-            <option value="Credit card">{tx(locale, "Credit card")}</option>
-            <option value="Transfer">{tx(locale, "Bank transfer")}</option>
-            <option value="Cash">{tx(locale, "Cash")}</option>
           </select>
         </MobileField>
         <label className="flex min-h-12 items-center gap-3 rounded-2xl border border-line bg-[var(--surface-muted)] px-4 text-sm text-ink">
@@ -2414,20 +2403,11 @@ function MobileDebtSheet({
         <MobileField label={tx(locale, "Name")}>
           <input className="input-control w-full px-3" value={form.name} onChange={(event) => onUpdate("name", event.target.value)} required />
         </MobileField>
-        <div className="grid grid-cols-[1fr_92px] gap-3">
-          <MobileField label={tx(locale, "Debt type")}>
-            <select className="input-control w-full px-3" value={form.debt_type} onChange={(event) => onUpdate("debt_type", event.target.value as DebtType)}>
-              {debtTypes.map((type) => <option key={type} value={type}>{debtTypeLabel(type, locale)}</option>)}
-            </select>
-          </MobileField>
-          <MobileField label={tx(locale, "Currency")}>
-            <select className="input-control w-full px-3" value={form.currency} onChange={(event) => onUpdate("currency", event.target.value as Currency)}>
-              {supportedCurrencies.map((currency) => (
-                <option key={currency} value={currency}>{currency}</option>
-              ))}
-            </select>
-          </MobileField>
-        </div>
+        <MobileField label={tx(locale, "Debt type")}>
+          <select className="input-control w-full px-3" value={form.debt_type} onChange={(event) => onUpdate("debt_type", event.target.value as DebtType)}>
+            {debtTypes.map((type) => <option key={type} value={type}>{debtTypeLabel(type, locale)}</option>)}
+          </select>
+        </MobileField>
         <MobileField label={tx(locale, "Lender")}>
           <input className="input-control w-full px-3" value={form.lender} onChange={(event) => onUpdate("lender", event.target.value)} />
         </MobileField>
