@@ -2,7 +2,7 @@ import type { DailyCloses } from "@/lib/market/history";
 
 // Replays today's positions over past prices: "how would what I hold now have
 // done?" It needs no trade dates, which most users cannot supply, and is not
-// the user's realised performance (that comes from portfolio_snapshots).
+// the user's realised performance.
 
 export type BacktestPosition = { symbol: string; units: number; history: DailyCloses | null };
 
