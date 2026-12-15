@@ -81,3 +81,9 @@ export const defaultMoney = createMoney("USD", 1 / 32);
 export function formatCurrencyBuckets(money: MoneyFmt, values: CurrencyBuckets) {
   return money.fmtUsd(currencyBucketsToUsd(values, money.fx));
 }
+
+/** The ledger shows every amount in one currency only, so the original-currency suffix is dropped. */
+export function createLedgerMoney(ledgerCurrency: Currency, fx: CurrencyFxInput): MoneyFmt {
+  const money = createMoney(ledgerCurrency, fx);
+  return { ...money, fmtAmountFull: money.fmtAmount };
+}
