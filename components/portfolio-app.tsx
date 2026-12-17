@@ -338,6 +338,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
   const [ledgerCurrencyPref, setLedgerCurrencyPref] = useState<Currency | null>(null);
   const ledgerCurrency = ledgerCurrencyPref ?? displayCurrency;
   const [notice, setNotice] = useState("");
+  const [savingCashflow, setSavingCashflow] = useState(false);
+  const savingCashflowRef = useRef(false);
   const [biometricLock, setBiometricLock] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [nativePlatform, setNativePlatform] = useState(false);
@@ -1090,6 +1092,19 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
 
   async function saveCashflowTransaction(event: React.FormEvent<HTMLFormElement>): Promise<boolean> {
     event.preventDefault();
+    // A slow save invites repeated taps; without this each tap inserted another copy.
+    if (savingCashflowRef.current) return false;
+    savingCashflowRef.current = true;
+    setSavingCashflow(true);
+    try {
+      return await persistCashflowTransaction();
+    } finally {
+      savingCashflowRef.current = false;
+      setSavingCashflow(false);
+    }
+  }
+
+  async function persistCashflowTransaction(): Promise<boolean> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Changes are not saved."));
       return false;
@@ -1339,21 +1354,25 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     await loadHoldings();
   }
 
-  async function deleteCashflowTransaction(id: string) {
+  async function deleteCashflowTransaction(id: string): Promise<boolean> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Nothing was deleted."));
-      return;
+      return false;
     }
     if (!supabase) {
-      return;
+      return false;
     }
+    const transaction = cashflowTransactions.find((item) => item.id === id);
+    if (!window.confirm(deleteConfirmCopy(locale, transaction?.description ?? ""))) return false;
     const { error: deleteError } = await supabase.from("cashflow_transactions").delete().eq("id", id);
     if (deleteError) {
       setError(deleteError.message);
-      return;
+      return false;
     }
     if (editingCashflowId === id) resetCashflowForm();
+    setNotice(savedNotice(locale, "deleted"));
     await loadHoldings();
+    return true;
   }
 
   async function deleteRecurringExpense(id: string) {
@@ -1470,6 +1489,9 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
         debts={debts}
         demo={demo}
         editingDebt={Boolean(editingDebtId)}
+        editingCashflowId={editingCashflowId}
+        onEditCashflow={startEditCashflow}
+        onDeleteCashflow={deleteCashflowTransaction}
         editingHolding={Boolean(editingId)}
         editingRecurring={Boolean(editingRecurringId)}
         enriched={enriched}
@@ -1658,6 +1680,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           {activeTab === "cashflow" && (
             <MoneyProvider money={ledgerMoney}>
             <CashflowView
+              saving={savingCashflow}
               ledgerCurrency={ledgerCurrency}
               onLedgerCurrencyChange={changeLedgerCurrency}
               assetValue={totals.totalValue}
@@ -2619,6 +2642,7 @@ function ExpandedListModal({
 }
 
 function CashflowView({
+  saving,
   ledgerCurrency,
   onLedgerCurrencyChange,
   assetValue,
@@ -2694,6 +2718,7 @@ function CashflowView({
   onUpdateRecurringForm: <K extends keyof RecurringExpenseInput>(key: K, value: RecurringExpenseInput[K]) => void;
   ledgerCurrency: Currency;
   onLedgerCurrencyChange: (currency: Currency) => void;
+  saving: boolean;
 }) {
   const money = useMoney();
   const zh = locale === "zh";
@@ -2971,7 +2996,7 @@ function CashflowView({
 
           </>}
 
-          <button className="primary-button focus-ring flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-4 font-medium" type="submit">
+          <button className="primary-button focus-ring flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-4 font-medium disabled:opacity-60" disabled={saving} type="submit">
             <Plus size={17} />
             {editingId ? (tx(locale, "Update record")) : (tx(locale, "Save record"))}
           </button>
@@ -6251,16 +6276,27 @@ function AllocationRow({ holding }: { holding: EnrichedHolding }) {
   );
 }
 
-const savedNoticeCopy: Record<Locale, Record<"income" | "expense" | "updated", string>> = {
-  en: { income: "Income added", expense: "Expense added", updated: "Record updated" },
-  es: { income: "Ingreso añadido", expense: "Gasto añadido", updated: "Registro actualizado" },
-  ja: { income: "収入を追加しました", expense: "支出を追加しました", updated: "記録を更新しました" },
-  ko: { income: "수입이 추가되었습니다", expense: "지출이 추가되었습니다", updated: "기록이 수정되었습니다" },
-  zh: { income: "收入已新增", expense: "支出已新增", updated: "紀錄已更新" },
+const savedNoticeCopy: Record<Locale, Record<"income" | "expense" | "updated" | "deleted", string>> = {
+  en: { income: "Income added", expense: "Expense added", updated: "Record updated", deleted: "Record deleted" },
+  es: { income: "Ingreso añadido", expense: "Gasto añadido", updated: "Registro actualizado", deleted: "Registro eliminado" },
+  ja: { income: "収入を追加しました", expense: "支出を追加しました", updated: "記録を更新しました", deleted: "記録を削除しました" },
+  ko: { income: "수입이 추가되었습니다", expense: "지출이 추가되었습니다", updated: "기록이 수정되었습니다", deleted: "기록이 삭제되었습니다" },
+  zh: { income: "收入已新增", expense: "支出已新增", updated: "紀錄已更新", deleted: "紀錄已刪除" },
 };
 
-function savedNotice(locale: Locale, kind: "income" | "expense" | "updated") {
+function savedNotice(locale: Locale, kind: "income" | "expense" | "updated" | "deleted") {
   return savedNoticeCopy[locale][kind];
+}
+
+function deleteConfirmCopy(locale: Locale, description: string) {
+  const name = description ? `「${description}」` : "";
+  return {
+    en: `Delete this record${description ? ` (${description})` : ""}? This cannot be undone.`,
+    es: `¿Eliminar este registro${description ? ` (${description})` : ""}? No se puede deshacer.`,
+    ja: `この記録${name}を削除しますか？元に戻せません。`,
+    ko: `이 기록${name}을 삭제할까요? 되돌릴 수 없습니다.`,
+    zh: `要刪除這筆紀錄${name}嗎？刪除後無法復原。`,
+  }[locale];
 }
 
 function NumericInput({
