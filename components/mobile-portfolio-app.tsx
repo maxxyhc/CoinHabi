@@ -121,6 +121,9 @@ type MobilePortfolioAppProps = {
   sellingHolding: EnrichedHolding | null;
   editingDebt: boolean;
   editingRecurring: boolean;
+  editingCashflowId: string | null;
+  onEditCashflow: (transaction: CashflowTransaction) => void;
+  onDeleteCashflow: (id: string) => Promise<boolean>;
   onDeleteDebt: (id: string) => void;
   onDeleteRecurring: (id: string) => void;
   onEditDebt: (debt: Debt) => void;
@@ -320,6 +323,11 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
           <MobileCashflow
             ledgerCurrency={ledgerCurrency}
             onLedgerCurrencyChange={props.onLedgerCurrencyChange}
+            onEditTransaction={(transaction) => {
+              props.onEditCashflow(transaction);
+              setCashflowSheet(true);
+            }}
+            onDeleteTransaction={props.onDeleteCashflow}
             assetValue={totals.totalValue}
               cashValue={enriched.filter(h => h.asset_type === "cash").reduce((sum, h) => sum + h.valueUsd, 0)}
             debts={debts}
@@ -415,6 +423,10 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
           form={cashflowForm}
           locale={locale}
           onClose={() => setCashflowSheet(false)}
+          editing={Boolean(props.editingCashflowId)}
+          onDelete={async () => {
+            if (props.editingCashflowId && await props.onDeleteCashflow(props.editingCashflowId)) setCashflowSheet(false);
+          }}
           onSave={async (event) => {
             if (await props.onSaveCashflow(event)) setCashflowSheet(false);
           }}
@@ -1211,6 +1223,8 @@ function MobileHoldings({
 function MobileCashflow({
   ledgerCurrency,
   onLedgerCurrencyChange,
+  onEditTransaction,
+  onDeleteTransaction,
   assetValue,
   cashValue,
   debts,
@@ -1242,6 +1256,8 @@ function MobileCashflow({
   onEditRecurring: (expense: RecurringExpense) => void;
   ledgerCurrency: Currency;
   onLedgerCurrencyChange: (currency: Currency) => void;
+  onEditTransaction: (transaction: CashflowTransaction) => void;
+  onDeleteTransaction: (id: string) => Promise<boolean>;
 }) {
   const money = useMoney();
   const zh = locale === "zh";
@@ -1327,6 +1343,8 @@ function MobileCashflow({
               setSelectedDate(localDateKey(next));
             }}
             onSelectDate={setSelectedDate}
+            onEditTransaction={demo ? undefined : onEditTransaction}
+            onDeleteTransaction={demo ? undefined : onDeleteTransaction}
           />
         </>
       )}
@@ -1481,7 +1499,20 @@ function MobileCashflow({
                       {transaction.notes && <p className="mt-1 line-clamp-2 text-xs text-titanium">{transaction.notes}</p>}
                     </div>
                   </div>
-                  <p className="shrink-0 text-sm font-semibold text-rose">-{money.fmtAmountFull(transaction.amount, transaction.currency)}</p>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    <p className="text-sm font-semibold text-rose">-{money.fmtAmountFull(transaction.amount, transaction.currency)}</p>
+                    {!demo && (
+                      <TransactionActions
+                        label={transaction.description}
+                        locale={locale}
+                        onDelete={() => onDeleteTransaction(transaction.id)}
+                        onEdit={() => {
+                          setExpenseHistoryOpen(false);
+                          onEditTransaction(transaction);
+                        }}
+                      />
+                    )}
+                  </div>
                 </article>
               ))}
             </div>
@@ -1502,6 +1533,8 @@ function MobileCashflowCalendar({
   onAdd,
   onChangeMonth,
   onSelectDate,
+  onEditTransaction,
+  onDeleteTransaction,
 }: {
   calendarMonth: Date;
   debts: Debt[];
@@ -1512,6 +1545,8 @@ function MobileCashflowCalendar({
   onAdd: () => void;
   onChangeMonth: (offset: number) => void;
   onSelectDate: (date: string) => void;
+  onEditTransaction?: (transaction: CashflowTransaction) => void;
+  onDeleteTransaction?: (id: string) => Promise<boolean>;
 }) {
   const money = useMoney();
   const zh = locale === "zh";
@@ -1687,9 +1722,19 @@ function MobileCashflowCalendar({
                   <p className="truncate text-sm font-medium text-ink">{transaction.description}</p>
                   <p className="mt-0.5 text-[10px] text-titanium">{transaction.category}</p>
                 </div>
-                <p className={clsx("shrink-0 text-sm font-semibold", transaction.transaction_type === "income" ? "text-mint" : "text-rose")}>
-                  {transaction.transaction_type === "income" ? "+" : "-"}{money.fmtAmountFull(transaction.amount, transaction.currency)}
-                </p>
+                <div className="flex shrink-0 items-center gap-2">
+                  <p className={clsx("text-sm font-semibold", transaction.transaction_type === "income" ? "text-mint" : "text-rose")}>
+                    {transaction.transaction_type === "income" ? "+" : "-"}{money.fmtAmountFull(transaction.amount, transaction.currency)}
+                  </p>
+                  {onEditTransaction && onDeleteTransaction && (
+                    <TransactionActions
+                      label={transaction.description}
+                      locale={locale}
+                      onDelete={() => onDeleteTransaction(transaction.id)}
+                      onEdit={() => onEditTransaction(transaction)}
+                    />
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -2257,23 +2302,63 @@ function MobileHoldingSheet({
   );
 }
 
+function TransactionActions({ label, locale, onDelete, onEdit }: { label: string; locale: Locale; onDelete: () => void; onEdit: () => void }) {
+  return (
+    <div className="inline-flex overflow-hidden rounded-full border border-line bg-[var(--surface-muted)] shadow-sm">
+      <button
+        aria-label={`${tx(locale, "Edit")} ${label}`}
+        className="focus-ring grid h-8 w-9 place-items-center text-titanium transition hover:bg-white/10 hover:text-ink"
+        onClick={onEdit}
+        title={tx(locale, "Edit")}
+        type="button"
+      >
+        <Pencil size={13} />
+      </button>
+      <button
+        aria-label={`${tx(locale, "Delete")} ${label}`}
+        className="focus-ring grid h-8 w-9 place-items-center border-l border-line text-rose transition hover:bg-rose/10"
+        onClick={onDelete}
+        title={tx(locale, "Delete")}
+        type="button"
+      >
+        <Trash2 size={13} />
+      </button>
+    </div>
+  );
+}
+
 function MobileCashflowSheet({
+  editing,
   form,
   locale,
   onClose,
+  onDelete,
   onSave,
   onUpdate,
 }: {
+  editing: boolean;
+  onDelete: () => void;
   form: CashflowTransactionInput;
   locale: Locale;
   onClose: () => void;
-  onSave: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSave: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
   onUpdate: <K extends keyof CashflowTransactionInput>(key: K, value: CashflowTransactionInput[K]) => void;
 }) {
   const categories = form.transaction_type === "income" ? incomeCategories : expenseCategories;
+  const [saving, setSaving] = useState(false);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      await onSave(event);
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
-    <MobileSheet title={form.transaction_type === "income" ? (tx(locale, "Add income")) : (tx(locale, "Add expense"))} onClose={onClose}>
-      <form className="space-y-4" onSubmit={onSave}>
+    <MobileSheet title={editing ? tx(locale, "Edit record") : form.transaction_type === "income" ? (tx(locale, "Add income")) : (tx(locale, "Add expense"))} onClose={onClose}>
+      <form className="space-y-4" onSubmit={submit}>
         <div className="grid grid-cols-2 gap-1 rounded-full border border-line bg-[var(--surface-muted)] p-1">
           {(["expense", "income"] as CashflowType[]).map((type) => (
             <button
@@ -2305,9 +2390,15 @@ function MobileCashflowSheet({
         <MobileField label={tx(locale, "Date")}>
           <input className="input-control w-full px-3" type="date" value={form.transaction_date} onChange={(event) => onUpdate("transaction_date", event.target.value)} />
         </MobileField>
-        <button className="primary-button min-h-12 w-full rounded-full font-semibold" type="submit">
+        <button className="primary-button min-h-12 w-full rounded-full font-semibold disabled:opacity-60" disabled={saving} type="submit">
           {tx(locale, "Save transaction")}
         </button>
+        {editing && (
+          <button className="focus-ring flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-rose/30 text-sm font-semibold text-rose" onClick={onDelete} type="button">
+            <Trash2 size={15} />
+            {tx(locale, "Delete")}
+          </button>
+        )}
       </form>
     </MobileSheet>
   );
