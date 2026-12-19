@@ -3,7 +3,6 @@
 import { useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, LoaderCircle, Upload } from "lucide-react";
 import clsx from "clsx";
-import * as XLSX from "xlsx";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import {
   autoDetectMapping,
@@ -77,8 +76,10 @@ export function HoldingsImport({
     setResult("");
     setFileName(file.name);
     const reader = new FileReader();
-    reader.onload = (loadEvent) => {
+    reader.onload = async (loadEvent) => {
       try {
+        // xlsx is ~100 KB gzipped; load it only when someone actually imports a file.
+        const XLSX = await import("xlsx");
         const data = new Uint8Array(loadEvent.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: "array" });
         const sheet = workbook.Sheets[workbook.SheetNames[0]];

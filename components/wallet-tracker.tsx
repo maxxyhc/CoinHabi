@@ -4,10 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, LoaderCircle, Plus, RefreshCw, Trash2, Wallet } from "lucide-react";
 import clsx from "clsx";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
-import { WalletConnect } from "@/components/wallet-connect";
+import dynamic from "next/dynamic";
 import type { Holding, Locale, WalletAccount, WalletAddressKind, WalletChain, WalletScanResponse } from "@/lib/types";
 import { tx } from "@/lib/i18n";
 import { resolveGainCalculationMode } from "@/lib/calculations";
+
+// The wallet SDKs (AppKit, wagmi, viem, Solana, Bitcoin) are ~750 KB gzipped and
+// initialise WalletConnect on import; only "Address tracking" needs them.
+const WalletConnect = dynamic(() => import("@/components/wallet-connect").then((module) => module.WalletConnect), { ssr: false });
 
 const chainLabels: Record<WalletChain, string> = {
   ethereum: "Ethereum / EVM",
