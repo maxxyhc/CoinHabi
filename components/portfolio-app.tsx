@@ -157,6 +157,8 @@ function createCashForm(currency: Currency): HoldingInput {
   };
 }
 
+const marketCacheKey = (userId: string) => `coinhabi.market.v1:${userId}`;
+
 const emptyCashflowForm: CashflowTransactionInput = {
   transaction_type: "expense",
   amount: "",
@@ -523,10 +525,13 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       return;
     }
 
+    // getSession reads the local session (refreshing it if expired) instead of a round
+    // trip to the auth server: middleware already verified it, and RLS guards every query.
     const {
-      data: { user },
+      data: { session },
       error: userError,
-    } = await supabase.auth.getUser();
+    } = await supabase.auth.getSession();
+    const user = session?.user;
 
     if (userError || !user) {
       window.location.href = "/login";
@@ -535,16 +540,64 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
 
     setUserId(user.id);
     setUserEmail(user.email ?? "");
+    // Open on the last prices this device saw; the live refresh replaces them in place.
+    // Without this the whole app waited behind the quote API on every launch.
+    try {
+      const cached = JSON.parse(window.localStorage.getItem(marketCacheKey(user.id)) ?? "null") as MarketResponse | null;
+      const cachedFx = parseFxCache(cached?.fx);
+      if (cached?.quotes && cachedFx) setMarket((current) => current ?? { ...cached, fx: cachedFx });
+    } catch { /* A missing or corrupt cache just means waiting for live prices. */ }
 
     const storedDisplayCurrency = window.localStorage.getItem(`displayCurrency:${user.id}`) ?? window.localStorage.getItem("displayCurrency");
     if (storedDisplayCurrency && (supportedCurrencies as readonly string[]).includes(storedDisplayCurrency)) {
       setDisplayCurrency(storedDisplayCurrency as Currency);
     }
 
-    const { data: settingsData, error: settingsError } = await supabase
-      .from("user_settings")
-      .select("*")
-      .maybeSingle();
+    // The seven reads are independent; awaiting them one by one cost a round trip each.
+    const [
+      { data: settingsData, error: settingsError },
+      { data, error: holdingsError },
+      { data: transactionData, error: transactionError },
+      { data: investmentTransactionData, error: investmentTransactionError },
+      { data: recurringData, error: recurringError },
+      { data: debtData, error: debtError },
+      { data: budgetData, error: budgetError },
+    ] = await Promise.all([
+      supabase
+        .from("user_settings")
+        .select("*")
+        .maybeSingle(),
+      supabase
+        .from("holdings")
+        .select("*")
+        .order("asset_type", { ascending: true })
+        .order("symbol", { ascending: true }),
+      supabase
+        .from("cashflow_transactions")
+        .select("*")
+        .order("transaction_date", { ascending: false })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("investment_transactions")
+        .select("*")
+        .order("transaction_date", { ascending: false })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("recurring_expenses")
+        .select("*")
+        .order("next_due_date", { ascending: true })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("debts")
+        .select("*")
+        .order("next_payment_date", { ascending: true })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("monthly_budgets")
+        .select("*")
+        .order("month", { ascending: false })
+        .order("category", { ascending: true }),
+    ]);
 
     if (settingsError) {
       if (!settingsError.message.includes("user_settings")) {
@@ -565,23 +618,11 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       }
     }
 
-    const { data, error: holdingsError } = await supabase
-      .from("holdings")
-      .select("*")
-      .order("asset_type", { ascending: true })
-      .order("symbol", { ascending: true });
-
     if (holdingsError) {
       setError(holdingsError.message);
     } else {
       setHoldings((data ?? []) as Holding[]);
     }
-
-    const { data: transactionData, error: transactionError } = await supabase
-      .from("cashflow_transactions")
-      .select("*")
-      .order("transaction_date", { ascending: false })
-      .order("created_at", { ascending: false });
 
     if (transactionError) {
       setError(transactionError.message.includes("cashflow_transactions")
@@ -591,12 +632,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       setCashflowTransactions((transactionData ?? []) as CashflowTransaction[]);
     }
 
-    const { data: investmentTransactionData, error: investmentTransactionError } = await supabase
-      .from("investment_transactions")
-      .select("*")
-      .order("transaction_date", { ascending: false })
-      .order("created_at", { ascending: false });
-
     if (investmentTransactionError) {
       setError(investmentTransactionError.message.includes("investment_transactions")
         ? "Please run supabase/migrations/0017_investment_transactions.sql in Supabase SQL Editor."
@@ -604,12 +639,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     } else {
       setInvestmentTransactions((investmentTransactionData ?? []) as InvestmentTransaction[]);
     }
-
-    const { data: recurringData, error: recurringError } = await supabase
-      .from("recurring_expenses")
-      .select("*")
-      .order("next_due_date", { ascending: true })
-      .order("created_at", { ascending: false });
 
     if (recurringError) {
       setError(recurringError.message.includes("recurring_expenses")
@@ -619,12 +648,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       setRecurringExpenses((recurringData ?? []) as RecurringExpense[]);
     }
 
-    const { data: debtData, error: debtError } = await supabase
-      .from("debts")
-      .select("*")
-      .order("next_payment_date", { ascending: true })
-      .order("created_at", { ascending: false });
-
     if (debtError) {
       setError(debtError.message.includes("debts")
         ? "Please run supabase/migrations/0008_debts.sql in Supabase SQL Editor."
@@ -632,12 +655,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     } else {
       setDebts((debtData ?? []) as Debt[]);
     }
-
-    const { data: budgetData, error: budgetError } = await supabase
-      .from("monthly_budgets")
-      .select("*")
-      .order("month", { ascending: false })
-      .order("category", { ascending: true });
 
     if (budgetError) {
       setError(budgetError.message.includes("monthly_budgets")
@@ -669,7 +686,10 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
         if (requestId === priceRequestId.current) {
           setFxRefreshFailed(false);
           setError((current) => current === "Price refresh failed" ? "" : current);
-          try { localStorage.setItem(FX_CACHE_KEY, JSON.stringify(data.fx)); } catch { /* In-memory data remains usable. */ }
+          try {
+            localStorage.setItem(FX_CACHE_KEY, JSON.stringify(data.fx));
+            if (userId) localStorage.setItem(marketCacheKey(userId), JSON.stringify(data));
+          } catch { /* In-memory data remains usable. */ }
           setMarket((current) => ({
             ...data,
             quotes: { ...(current?.quotes ?? {}), ...data.quotes },
@@ -684,7 +704,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
         if (requestId === priceRequestId.current) setRefreshing(false);
       }
     },
-    [holdings],
+    [holdings, userId],
   );
 
   useEffect(() => {
@@ -1434,6 +1454,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     if (!supabase) {
       return;
     }
+    // The cached quotes list what this account holds; don't leave them for the next person.
+    try { window.localStorage.removeItem(marketCacheKey(userId)); } catch { /* Nothing cached. */ }
     await supabase.auth.signOut();
     window.location.href = "/login";
   }
