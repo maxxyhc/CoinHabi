@@ -32,5 +32,5 @@ export function takeFlowActivity(transactions: CashflowTransaction[], month: str
   pending = pending.filter(item => !rows.some(other => other.id === item.id &&
     (other.transaction_type === "income" ? "income" : other.category === "investment" ? "investment" : "expense") === branch));
   persist();
-  return { id: item.id, branch };
+  return { id: item.id, branch, category: row.category };
 }

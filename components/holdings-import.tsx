@@ -144,11 +144,9 @@ export function HoldingsImport({
       const importedBreakEven = candidate.break_even_price === ""
         ? null
         : Number(candidate.break_even_price);
-      const gainCalculationMode = importedBreakEven === null
-        ? "estimated"
-        : importedBreakEven > 0
-          ? "break_even"
-          : "average_cost";
+      const gainCalculationMode = importedBreakEven !== null && importedBreakEven > 0
+        ? "break_even"
+        : "average_cost";
 
       return {
         user_id: userId,

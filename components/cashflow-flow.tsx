@@ -1,154 +1,375 @@
 "use client";
-import { ChevronLeft, ChevronRight, Wallet, Landmark, TrendingUp, ReceiptText, ArrowDownLeft, RotateCcw } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { takeFlowActivity } from "@/lib/flow-activity";
+
+import clsx from "clsx";
+import {
+  BriefcaseBusiness, Car, ChevronLeft, ChevronRight, CircleAlert, Ellipsis, Gamepad2, GraduationCap, HeartPulse,
+  House, PiggyBank, RotateCcw, ShoppingBag, TrendingUp, Utensils, type LucideIcon,
+} from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { currencyAmountToUsd } from "@/lib/calculations";
 import { getMonthlyFlow } from "@/lib/financial-summary";
-import type { CashflowTransaction, Debt, Locale } from "@/lib/types";
+import { takeFlowActivity } from "@/lib/flow-activity";
 import { tx } from "@/lib/i18n";
-import { useMoney } from "./money-context";
+import type { CashflowTransaction, Debt, Locale } from "@/lib/types";
 import { financialCopy } from "./financial-summary-copy";
+import { useMoney } from "./money-context";
 
 const categoryNames: Record<string, string> = { salary: "Salary", bonus: "Bonus", side_income: "Side income", investment_income: "Investment income", other_income: "Other income", food: "Food", transport: "Transport", housing: "Housing", shopping: "Shopping", entertainment: "Entertainment", health: "Health", education: "Education", investment: "Investment", other_expense: "Other expense" };
+
+const streamStyles: Record<string, { color: string; icon: LucideIcon }> = {
+  food: { color: "#e58a5b", icon: Utensils },
+  transport: { color: "#5fa8d3", icon: Car },
+  housing: { color: "#c98bd0", icon: House },
+  shopping: { color: "#e87983", icon: ShoppingBag },
+  entertainment: { color: "#d97fb0", icon: Gamepad2 },
+  health: { color: "#64b6ac", icon: HeartPulse },
+  education: { color: "#7f9be8", icon: GraduationCap },
+  other_expense: { color: "#9aa3af", icon: Ellipsis },
+  rest: { color: "#9aa3af", icon: Ellipsis },
+  investment: { color: "#8b8ce8", icon: TrendingUp },
+  left: { color: "#4fbf8b", icon: PiggyBank },
+};
+
+const copy = {
+  en: { left: "Left over", rest: "Everything else", replay: "Replay", empty: "Log income or an expense and it will start flowing here.", hint: "Tap a stream to see its entries", cash: "Cash" },
+  es: { left: "Sobrante", rest: "Todo lo demás", replay: "Repetir", empty: "Registra un ingreso o gasto y empezará a fluir aquí.", hint: "Toca un flujo para ver sus registros", cash: "Efectivo" },
+  ja: { left: "残り", rest: "その他まとめ", replay: "もう一度再生", empty: "収入や支出を記録すると、ここにお金が流れ始めます。", hint: "流れをタップすると明細が見られます", cash: "現金" },
+  ko: { left: "남은 돈", rest: "나머지 전체", replay: "다시 재생", empty: "수입이나 지출을 기록하면 여기에서 흐르기 시작해요.", hint: "흐름을 누르면 내역을 볼 수 있어요", cash: "현금" },
+  zh: { left: "留下來的", rest: "其他支出合計", replay: "重播", empty: "記下第一筆收入或支出，錢就會開始在這裡流動。", hint: "點一條水流，看看裡面有哪些帳", cash: "現金" },
+} satisfies Record<Locale, Record<string, string>>;
+
+const MAX_CATEGORIES = 5;
+const RIVER_HEIGHT = 220;
+const ROW_MIN = 54;
+const ROW_GAP = 8;
+const SOURCE_WIDTH = 12;
+
+type Stream = { key: string; label: string; value: number; color: string; icon: LucideIcon; categories: string[] };
+
+function monthKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return reduced;
+}
+
+/** Eases every stream from its last drawn width to its new one, so changing month reshapes the river instead of redrawing it. */
+function useEasedValues(target: Record<string, number>, reduced: boolean, replay: number) {
+  const [values, setValues] = useState(target);
+  const drawn = useRef(target);
+  const lastReplay = useRef(replay);
+  const signature = JSON.stringify(target);
+  useEffect(() => {
+    const goal: Record<string, number> = JSON.parse(signature);
+    const from = lastReplay.current === replay ? drawn.current : {};
+    lastReplay.current = replay;
+    const apply = (next: Record<string, number>) => {
+      drawn.current = next;
+      setValues(next);
+    };
+    // Background tabs do not run animation frames, so draw the final state directly.
+    if (reduced || document.visibilityState === "hidden") {
+      apply(goal);
+      return;
+    }
+    let frame = 0;
+    const start = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, Math.max(0, (now - start) / 900));
+      const eased = 1 - Math.pow(1 - progress, 4);
+      apply(Object.fromEntries(Object.entries(goal).map(([key, value]) => [key, (from[key] ?? 0) + (value - (from[key] ?? 0)) * eased])));
+      if (progress < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [signature, reduced, replay]);
+  return values;
+}
 
 export function CashflowFlow({ transactions, debts, assetValue, cashValue, locale }: { transactions: CashflowTransaction[]; debts: Debt[]; assetValue: number; cashValue: number; locale: Locale }) {
   const money = useMoney();
   const c = financialCopy(locale);
-  const [month, setMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
-  });
-  function shiftMonth(offset: number) {
-    const [year, current] = month.split("-").map(Number);
-    const next = new Date(year, current - 1 + offset, 1);
-    setMonth(`${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,"0")}`);
-    setDetail(null);
+  const text = copy[locale];
+  const gradientId = useId().replace(/:/g, "");
+  const reduced = usePrefersReducedMotion();
+  const [month, setMonth] = useState(() => monthKey(new Date()));
+  const [selected, setSelected] = useState<string | null>(null);
+  const [replay, setReplay] = useState(0);
+  const [activity, setActivity] = useState<{ id: string; branch: string; category: string } | null>(null);
+  const riverRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(0);
+  const [visible, setVisible] = useState(false);
+
+  function changeMonth(next: string) {
+    setMonth(next);
+    setSelected(null);
     setActivity(null);
   }
-  const [detail, setDetail] = useState<"income" | "expense" | "investment" | null>(null);
-  const treeRef = useRef<HTMLDivElement>(null);
-  const [activity, setActivity] = useState<{ id: string; branch: string } | null>(null);
-  const [motionPath, setMotionPath] = useState("");
-  const [treeVisible, setTreeVisible] = useState(false);
-  const [pageVisible, setPageVisible] = useState(true);
-  useEffect(() => {
-    const update = () => setPageVisible(document.visibilityState === "visible");
-    update();
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-  useEffect(() => {
-    const tree = treeRef.current;
-    if (!tree) return;
-    const observer = new IntersectionObserver(([entry]) => setTreeVisible(entry.isIntersecting && entry.intersectionRatio >= 0.5), { threshold: 0.5 });
-    observer.observe(tree);
-    return () => observer.disconnect();
-  }, []);
-  const monthRows = transactions.filter(row => row.transaction_date.slice(0, 7) === month);
-  function replayLatest() {
-    const latest = [...monthRows].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.transaction_date.localeCompare(a.transaction_date))[0];
-    if (!latest) return;
-    setActivity({ id: `replay-${Date.now()}`, branch: latest.transaction_type === "income" ? "income" : latest.category === "investment" ? "investment" : "expense" });
+  function shiftMonth(offset: number) {
+    const [year, current] = month.split("-").map(Number);
+    changeMonth(monthKey(new Date(year, current - 1 + offset, 1)));
   }
+
+  const flow = useMemo(() => getMonthlyFlow(transactions, month, money.fx), [transactions, month, money.fx]);
+  const monthRows = transactions.filter((row) => row.transaction_date.slice(0, 7) === month);
+
+  const streams = useMemo<Stream[]>(() => {
+    const ranked = Object.entries(flow.expenses).filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]);
+    // Folding a single leftover category would only hide its name.
+    const cut = ranked.length > MAX_CATEGORIES ? MAX_CATEGORIES - 1 : ranked.length;
+    const list: Stream[] = ranked.slice(0, cut).map(([key, value]) => ({
+      key, value, label: tx(locale, categoryNames[key] ?? key), categories: [key], ...(streamStyles[key] ?? streamStyles.other_expense),
+    }));
+    const rest = ranked.slice(cut);
+    if (rest.length) list.push({ key: "rest", label: text.rest, value: rest.reduce((sum, [, value]) => sum + value, 0), categories: rest.map(([key]) => key), ...streamStyles.rest });
+    if (flow.investment > 0) list.push({ key: "investment", label: c.investment, value: flow.investment, categories: ["investment"], ...streamStyles.investment });
+    if (flow.surplus > 0) list.push({ key: "left", label: text.left, value: flow.surplus, categories: [], ...streamStyles.left });
+    return list;
+  }, [flow, locale, text, c]);
+
+  const hasFlow = streams.length > 0;
+  const target = useMemo(() => ({
+    ...Object.fromEntries(streams.map((stream) => [stream.key, stream.value])),
+    $income: flow.income,
+  }), [streams, flow.income]);
+  const values = useEasedValues(target, reduced, replay);
+
   useEffect(() => {
-    // Defer consumption so React's development effect probe cannot discard an event.
-    if (!treeVisible || !pageVisible) return;
-    const timer = window.setTimeout(() => {
-      if (!activity) setActivity(takeFlowActivity(transactions, month));
-    }, 650);
+    const river = riverRef.current;
+    if (!river) return;
+    const resize = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    resize.observe(river);
+    const intersection = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.15 });
+    intersection.observe(river);
+    return () => {
+      resize.disconnect();
+      intersection.disconnect();
+    };
+  }, [hasFlow]);
+
+  // Coins loop forever, so stop them whenever nobody can see them.
+  useEffect(() => {
+    if (visible) svgRef.current?.unpauseAnimations();
+    else svgRef.current?.pauseAnimations();
+  }, [visible, width]);
+
+  // Highlight the stream a just-saved entry went into.
+  useEffect(() => {
+    if (!visible || activity) return;
+    const timer = window.setTimeout(() => setActivity(takeFlowActivity(transactions, month)), 700);
     return () => window.clearTimeout(timer);
-  }, [transactions, month, activity, treeVisible, pageVisible]);
+  }, [transactions, month, visible, activity]);
   useEffect(() => {
     if (!activity) return;
-    const timer = window.setTimeout(() => setActivity(null), 4500);
+    const timer = window.setTimeout(() => setActivity(null), 4300);
     return () => window.clearTimeout(timer);
   }, [activity]);
-  useLayoutEffect(() => {
-    const tree = treeRef.current;
-    if (!tree || !activity) return;
-    const measure = () => {
-      const source = tree.querySelector(".finance-tree-income")?.getBoundingClientRect();
-      const target = tree.querySelector(`[data-flow-branch="${activity.branch}"]`)?.getBoundingClientRect();
-      const bounds = tree.getBoundingClientRect();
-      if (!source || !target) { setMotionPath(""); return; }
-      const x = source.right - bounds.left, y = source.top + source.height / 2 - bounds.top;
-      const endX = target.left - bounds.left, endY = target.top + target.height / 2 - bounds.top;
-      const trunk = (x + endX) / 2;
-      setMotionPath(`M ${x} ${y} H ${trunk} V ${endY} H ${endX}`);
+
+  // Final widths fix the row positions; eased values only change how full each stream is.
+  const total = Math.max(flow.income, flow.expense + flow.investment);
+  const thickness = (value: number) => (total > 0 ? Math.max(2.5, (value / total) * RIVER_HEIGHT) : 0);
+  const labelWidth = Math.min(300, Math.max(168, width * 0.42));
+  const endX = width - labelWidth;
+  let rowTop = 0;
+  const rows = streams.map((stream) => {
+    const height = Math.max(ROW_MIN, thickness(stream.value));
+    const row = { ...stream, top: rowTop, height };
+    rowTop += height + ROW_GAP;
+    return row;
+  });
+  const riverHeight = Math.max(0, rowTop - ROW_GAP);
+  const sourceHeight = rows.reduce((sum, row) => sum + thickness(row.value), 0);
+  const sourceTop = (riverHeight - sourceHeight) / 2;
+  let sourceOffset = sourceTop;
+  const drawn = rows.map((row) => {
+    const full = thickness(row.value);
+    const share = row.value > 0 ? Math.min(1, (values[row.key] ?? 0) / row.value) : 0;
+    const half = (full * share) / 2;
+    const y0 = sourceOffset + full / 2;
+    const y1 = row.top + row.height / 2;
+    sourceOffset += full;
+    const x0 = SOURCE_WIDTH;
+    const bend = (x0 + endX) / 2;
+    return {
+      ...row,
+      share,
+      center: `M${x0},${y0} C${bend},${y0} ${bend},${y1} ${endX},${y1}`,
+      ribbon: `M${x0},${y0 - half} C${bend},${y0 - half} ${bend},${y1 - half} ${endX},${y1 - half} L${endX},${y1 + half} C${bend},${y1 + half} ${bend},${y0 + half} ${x0},${y0 + half} Z`,
+      coins: Math.max(1, Math.min(6, Math.round((row.value / total) * 8))),
+      spread: Math.max(0, full / 2 - 5),
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(tree);
-    return () => observer.disconnect();
-  }, [activity]);
-  const flow = getMonthlyFlow(transactions, month, money.fx);
-  const debt = debts.filter(d => d.is_active).reduce((sum,d) => sum + currencyAmountToUsd(d.remaining_principal, d.currency, money.fx), 0);
-  const labels = locale === "zh"
-    ? { bills: "生活帳單", investment: "投資", cash: "現金", monthly: "所選月份", current: "目前餘額", invested: "月份投入", balance: "月份收支結餘", note: "連線表示財務分類，並非實際轉帳。收入、生活帳單與投資投入依所選月份；負債及現金顯示目前餘額。" }
-    : { bills: tx(locale, "Living expenses"), investment: tx(locale, "Investment"), cash: tx(locale, "Cash"), monthly: c.month, current: c.balances, invested: c.investment, balance: c.net, note: "Connections show financial categories, not actual transfers. Income, bills and investment contributions use the selected month; debt and cash show current balances." };
-  const branches = [
-    { key: "expense", title: labels.bills, value: flow.expense, period: labels.monthly, icon: ReceiptText, color: "#e87983", sub: c.expenseDetails },
-    { key: "debt", title: c.debt, value: debt, period: labels.current, icon: Landmark, color: "#e5ad53", sub: c.debt },
-    { key: "investment", title: labels.investment, value: flow.investment, period: labels.monthly, icon: TrendingUp, color: "#8b8ce8", sub: `${labels.invested} · ${money.fmtUsd(flow.investment)}` },
-    { key: "cash", title: labels.cash, value: cashValue, period: labels.current, icon: Wallet, color: "#55bca2", sub: `${labels.balance} · ${money.fmtUsd(flow.net)}` },
-  ];
-  const selectedRows = transactions.filter(t => t.transaction_date.slice(0,7) === month && (detail === "income" ? t.transaction_type === "income" : t.transaction_type === "expense" && (detail === "investment" ? t.category === "investment" : t.category !== "investment")));
-  return <div className="space-y-5">
-    <section className="glass-panel apple-card min-w-0 p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-xl font-semibold text-ink">{c.tab}</h3>
-        <div className="flex items-center gap-1"><button type="button" aria-label={tx(locale,"Previous month")} className="focus-ring flex h-11 w-11 items-center justify-center rounded-xl text-titanium" onClick={()=>shiftMonth(-1)}><ChevronLeft size={18} /></button><label className="flex items-center gap-2 text-sm text-titanium">{c.month}<input aria-label={c.month} type="month" value={month} onChange={e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { setMonth(e.target.value); setDetail(null); setActivity(null); } }} className="input-control focus-ring min-h-11 min-w-0 w-40 px-3" /></label><button type="button" aria-label={tx(locale,"Next month")} className="focus-ring flex h-11 w-11 items-center justify-center rounded-xl text-titanium" onClick={()=>shiftMonth(1)}><ChevronRight size={18} /></button></div>
-      </div>
-      <div className="mt-3 flex min-h-11 flex-wrap items-center justify-between gap-2">
-        <span role="status" className="text-xs font-medium text-titanium">{activity ? (locale === "zh" ? `已更新 · ${activity.branch === "income" ? "收入" : activity.branch === "investment" ? "投資投入" : "生活帳單"}` : "Record updated") : ""}</span>
-        <button type="button" disabled={!monthRows.length || !!activity} onClick={replayLatest} className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-3 text-xs text-titanium disabled:opacity-40"><RotateCcw size={14} />{locale === "zh" ? "重播最近記帳" : "Replay latest entry"}</button>
-      </div>
-      <div ref={treeRef} className="finance-tree mt-7" aria-label={c.tab}>
-        {activity && motionPath && activity.branch !== "income" && <svg key={activity.id} className="finance-flow-overlay" aria-hidden="true">
-          <defs>
-            {/* Jitters the bolt so it reads as an electric arc rather than a smooth dot. */}
-            <filter id={`finance-arc-${activity.id}`} filterUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
-              <feTurbulence type="turbulence" baseFrequency="0.35" numOctaves="2" result="noise">
-                <animate attributeName="baseFrequency" values="0.35;0.6;0.28;0.5" dur="0.2s" repeatCount="indefinite" />
-              </feTurbulence>
-              <feDisplacementMap in="SourceGraphic" in2="noise" scale="7" xChannelSelector="R" yChannelSelector="G" />
-            </filter>
-          </defs>
-          <path d={motionPath} pathLength={100} className="finance-flow-wire" />
-          <g className="finance-flow-glow">
-            <path d={motionPath} pathLength={100} className="finance-flow-bolt" filter={`url(#finance-arc-${activity.id})`} />
-            <path d={motionPath} pathLength={100} className="finance-flow-core" />
-          </g>
-        </svg>}
-        <div className="finance-tree-source">
-          <div className={`finance-tree-card finance-tree-income ${activity?.branch === "income" ? "finance-flow-arrival finance-flow-income-arrival" : ""}`}>
-            <span className="finance-tree-icon" style={{ color: "var(--accent)" }}><ArrowDownLeft size={22} /></span>
-            <p className="mt-3 text-sm font-medium text-ink">{c.income}</p>
-            <p className="mt-1 text-[10px] text-titanium sm:text-xs">{labels.monthly}</p>
-            <p className="finance-tree-amount">{money.fmtUsd(flow.income)}</p>
+  });
+  const incomeShare = total > 0 ? flow.income / total : 0;
+
+  const activeKey = !activity ? null
+    : activity.branch === "income" ? "income"
+      : streams.find((stream) => stream.categories.includes(activity.category))?.key ?? null;
+  const selectedStream = streams.find((stream) => stream.key === selected);
+  const selectedRows = monthRows
+    .filter((row) => selected === "income" ? row.transaction_type === "income" : row.transaction_type === "expense" && selectedStream?.categories.includes(row.category))
+    .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date) || b.created_at.localeCompare(a.created_at));
+  const debt = debts.filter((item) => item.is_active).reduce((sum, item) => sum + currencyAmountToUsd(item.remaining_principal, item.currency, money.fx), 0);
+
+  return (
+    <div className="space-y-5">
+      <section className="glass-panel apple-card min-w-0 p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h3 className="text-xl font-semibold text-ink">{c.tab}</h3>
+          <div className="-mr-2 flex items-center">
+            <button aria-label={tx(locale, "Previous month")} className="focus-ring grid h-11 w-10 place-items-center rounded-xl text-titanium hover:text-ink" onClick={() => shiftMonth(-1)} type="button"><ChevronLeft size={18} /></button>
+            <span aria-live="polite" className="min-w-20 text-center text-sm font-medium text-ink">
+              {new Intl.DateTimeFormat(locale === "zh" ? "zh-TW" : locale, { year: "numeric", month: "short" }).format(new Date(`${month}-01T00:00:00`))}
+            </span>
+            <button aria-label={tx(locale, "Next month")} className="focus-ring grid h-11 w-10 place-items-center rounded-xl text-titanium hover:text-ink" onClick={() => shiftMonth(1)} type="button"><ChevronRight size={18} /></button>
           </div>
         </div>
-        <div className="finance-tree-branches">
-          {branches.map(branch => <div className="finance-tree-branch" key={branch.key}>
-            <div data-flow-branch={branch.key} className={`finance-tree-card ${activity?.branch === branch.key ? "finance-flow-arrival" : ""}`} style={{ borderLeftColor: branch.color, "--flow-color": branch.color } as React.CSSProperties}>
-              <div className="flex items-center gap-2 sm:gap-3">
-                <span className="finance-tree-icon" style={{ color: branch.color }}><branch.icon size={20} /></span>
-                <div className="min-w-0"><h4 className="text-sm font-semibold text-ink sm:text-base">{branch.title}</h4><p className="mt-0.5 text-[10px] text-titanium sm:text-xs">{branch.period}</p></div>
-              </div>
-              <p className="finance-tree-amount">{money.fmtUsd(branch.value)}</p>
-              {branch.key === "cash" && <p className="mt-1 break-words text-[10px] leading-4 text-titanium sm:text-xs">{branch.sub}</p>}
+
+        {!hasFlow ? (
+          <div className="flex flex-col items-center px-4 py-12 text-center">
+            <span className="grid h-14 w-14 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"><PiggyBank size={26} /></span>
+            <p className="mt-4 max-w-xs text-sm leading-6 text-titanium">{text.empty}</p>
+          </div>
+        ) : (
+          <>
+            <div className="mt-4 flex items-end justify-between gap-3">
+              <button
+                aria-expanded={selected === "income"}
+                className={clsx("money-river__row !static min-h-14 !px-2 -ml-2", activeKey === "income" && "is-new")}
+                disabled={!flow.income}
+                onClick={() => setSelected(selected === "income" ? null : "income")}
+                style={{ "--stream": "var(--accent)" } as React.CSSProperties}
+                type="button"
+              >
+                <BriefcaseBusiness aria-hidden="true" className="shrink-0 text-[var(--accent)]" size={20} />
+                <span>
+                  <span className="block text-sm text-titanium">{c.income}</span>
+                  <span className="block text-2xl font-semibold leading-8 tracking-tight text-ink">{money.fmtUsd(values.$income ?? 0)}</span>
+                </span>
+              </button>
+              {!reduced && (
+                <button className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm text-titanium hover:text-ink" onClick={() => setReplay((count) => count + 1)} type="button">
+                  <RotateCcw aria-hidden="true" size={15} />{text.replay}
+                </button>
+              )}
             </div>
-          </div>)}
-        </div>
-      </div>
-      {flow.count > 0 && <>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {([{key:"income",label:c.incomeDetails,groups:flow.incomes,total:flow.income},{key:"expense",label:c.expenseDetails,groups:flow.expenses,total:flow.expense}] as const).map(group => <div key={group.key} className="subtle-panel apple-card-sm p-4"><button type="button" aria-expanded={detail===group.key} onClick={()=>setDetail(detail===group.key?null:group.key)} className="focus-ring min-h-11 w-full text-left text-sm font-semibold text-ink">{group.label} · {c.details}</button>{Object.entries(group.groups).sort((a,b)=>b[1]-a[1]).map(([key,value]) => <div key={key} className="mt-3"><p className="flex flex-wrap justify-between gap-2 text-xs text-titanium"><span>{tx(locale,categoryNames[key]??key)}</span><span>{money.fmtUsd(value)}</span></p><div className="mt-1.5 h-1.5 rounded-full bg-[var(--surface-muted)]"><div className="h-full rounded-full bg-[var(--accent)]" style={{width:`${group.total ? value/group.total*100 : 0}%`}} /></div></div>)}{!Object.keys(group.groups).length && <p className="text-xs text-titanium">{c.none}</p>}</div>)}
-        </div>
-        {flow.investment > 0 && <button type="button" aria-expanded={detail==="investment"} onClick={()=>setDetail(detail==="investment"?null:"investment")} className="focus-ring mt-3 min-h-11 rounded-xl border border-line px-4 text-sm text-ink">{c.investment}: {money.fmtUsd(flow.investment)} · {c.details}</button>}
-        {detail && <div className="mt-4 space-y-2 rounded-xl border border-line p-4">{selectedRows.length ? selectedRows.map(row=><div key={row.id} className="flex flex-wrap items-start justify-between gap-2 border-b border-line py-2 text-sm text-ink"><div><p>{row.description || tx(locale,categoryNames[row.category]??row.category)}</p><p className="text-xs text-titanium">{row.transaction_date}</p></div><span>{money.fmtAmountFull(row.amount,row.currency)}</span></div>) : <p className="text-sm text-titanium">{c.none}</p>}</div>}
-      </>}
-    </section>
-    <section className="glass-panel apple-card p-4 sm:p-6"><h3 className="text-lg font-semibold text-ink">{c.balances}</h3><div className="mt-4 grid gap-3 sm:grid-cols-3">{[{label:c.assets,value:assetValue},{label:c.debt,value:debt},{label:c.worth,value:assetValue-debt}].map(item=><div key={item.label} className="subtle-panel apple-card-sm p-4"><p className="text-xs text-titanium">{item.label}</p><p className="mt-2 break-words text-xl font-semibold text-ink">{money.fmtUsd(item.value)}</p></div>)}</div><p className="mt-4 text-xs leading-6 text-titanium">{c.balanceNote}</p></section>
-  </div>;
+
+            <div className="money-river mt-4" ref={riverRef} style={{ height: riverHeight }}>
+              {width > 0 && (
+                <svg aria-hidden="true" height={riverHeight} ref={svgRef} width={width}>
+                  <defs>
+                    {drawn.map((row) => (
+                      <linearGradient gradientUnits="userSpaceOnUse" id={`${gradientId}-${row.key}`} key={row.key} x1={SOURCE_WIDTH} x2={endX} y1="0" y2="0">
+                        <stop offset="0" stopColor="var(--accent)" stopOpacity=".5" />
+                        <stop offset=".55" stopColor={row.color} stopOpacity=".42" />
+                        <stop offset="1" stopColor={row.color} stopOpacity=".72" />
+                      </linearGradient>
+                    ))}
+                  </defs>
+                  <rect fill="var(--accent)" height={sourceHeight * incomeShare} rx="4" width={SOURCE_WIDTH - 3} y={sourceTop} />
+                  {incomeShare < 1 && <rect fill="rgb(var(--rose))" height={sourceHeight * (1 - incomeShare)} rx="4" width={SOURCE_WIDTH - 3} y={sourceTop + sourceHeight * incomeShare} />}
+                  {drawn.map((row, rowIndex) => (
+                    <g className="money-river__stream" key={row.key} opacity={selected && selected !== "income" && selected !== row.key ? 0.25 : 1}>
+                      <path d={row.ribbon} fill={`url(#${gradientId}-${row.key})`} />
+                      {!reduced && Array.from({ length: row.coins + (activeKey === row.key ? 4 : 0) }, (_, index) => {
+                        // Golden-ratio steps scatter the coins without randomness, so re-renders keep them in place.
+                        const scatter = (index * 0.618) % 1;
+                        const duration = 3.6 + scatter * 1.6;
+                        // Offset each stream so their coins do not travel as one vertical line.
+                        const begin = `${-(index / row.coins + rowIndex * 0.37) * duration}s`;
+                        return (
+                          <g key={index} opacity={row.share}>
+                            <circle className="money-river__coin" cy={(scatter * 2 - 1) * row.spread} opacity="0" r={row.spread > 6 ? 4 : 3}>
+                              <animateMotion begin={begin} dur={`${duration}s`} path={row.center} repeatCount="indefinite" />
+                              <animate attributeName="opacity" begin={begin} dur={`${duration}s`} keyTimes="0;.12;.85;1" repeatCount="indefinite" values="0;1;1;0" />
+                            </circle>
+                          </g>
+                        );
+                      })}
+                    </g>
+                  ))}
+                </svg>
+              )}
+              {width > 0 && drawn.map((row) => {
+                const percent = flow.income > 0 ? (row.value / flow.income) * 100 : null;
+                const expandable = row.categories.length > 0;
+                const body = (
+                  <>
+                    <row.icon aria-hidden="true" className="shrink-0" size={18} style={{ color: row.color }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline justify-between gap-2 text-xs text-titanium">
+                        <span className="truncate">{row.label}</span>
+                        {percent !== null && <span className="shrink-0">{percent > 0 && percent < 1 ? "<1" : Math.round(percent)}%</span>}
+                      </span>
+                      <span className="block truncate text-base font-semibold leading-6 text-ink">{money.fmtUsd(values[row.key] ?? 0)}</span>
+                    </span>
+                  </>
+                );
+                const props = {
+                  className: clsx("money-river__row focus-ring", activeKey === row.key && "is-new"),
+                  style: { top: row.top, height: row.height, width: labelWidth, opacity: selected && selected !== "income" && selected !== row.key ? 0.45 : 1, "--stream": row.color } as React.CSSProperties,
+                };
+                return expandable
+                  ? <button {...props} aria-expanded={selected === row.key} key={row.key} onClick={() => setSelected(selected === row.key ? null : row.key)} type="button">{body}</button>
+                  : <div {...props} key={row.key}>{body}</div>;
+              })}
+            </div>
+
+            {flow.gap > 0 && (
+              <p className="mt-5 flex items-center gap-2 text-sm text-rose">
+                <CircleAlert aria-hidden="true" className="shrink-0" size={16} />
+                {c.gap} {money.fmtUsd(flow.gap)}
+              </p>
+            )}
+
+            {selected ? (
+              <div className="mt-5 border-t border-line pt-4">
+                <p className="text-sm font-semibold text-ink">{selected === "income" ? c.incomeDetails : selectedStream?.label}</p>
+                <ul className="mt-1 max-h-80 divide-y divide-line overflow-y-auto">
+                  {selectedRows.map((row) => (
+                    <li className="flex items-center justify-between gap-3 py-2.5 text-sm" key={row.id}>
+                      <span className="min-w-0">
+                        <span className="block truncate text-ink">{row.description || tx(locale, categoryNames[row.category] ?? row.category)}</span>
+                        <span className="text-xs text-titanium">{row.transaction_date}</span>
+                      </span>
+                      <span className="shrink-0 font-medium text-ink">{money.fmtAmountFull(row.amount, row.currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="mt-5 text-center text-xs text-titanium">{text.hint}</p>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="glass-panel apple-card p-4 sm:p-6">
+        <h3 className="text-lg font-semibold text-ink">{c.balances}</h3>
+        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
+          {[
+            { label: c.assets, value: assetValue },
+            { label: text.cash, value: cashValue },
+            { label: c.debt, value: debt },
+            { label: c.worth, value: assetValue - debt },
+          ].map((item) => (
+            <div key={item.label}>
+              <dt className="text-sm text-titanium">{item.label}</dt>
+              <dd className="mt-1 break-words text-xl font-semibold text-ink">{money.fmtUsd(item.value)}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-4 text-xs leading-6 text-titanium">{c.balanceNote}</p>
+      </section>
+    </div>
+  );
 }
