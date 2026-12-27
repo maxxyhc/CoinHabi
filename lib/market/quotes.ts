@@ -1,6 +1,5 @@
 import { fetchFxRates } from "@/lib/market/fx";
 import { fetchContractQuotes, fetchCryptoQuotes } from "@/lib/market/coingecko";
-import { supportedCurrencies } from "@/lib/types";
 import type { Currency, Holding, MarketQuote, MarketResponse } from "@/lib/types";
 
 type YahooResult = {
@@ -85,24 +84,6 @@ export async function getMarketSnapshot(holdings: Holding[], cachedFx?: unknown)
     }
     return acc;
   }, { ...cryptoQuotes, ...contractQuotes });
-
-  for (const holding of holdings) {
-    if (holding.asset_type === "cash") {
-      const symbol = holding.symbol.toUpperCase();
-      const usdRate = fx.usdRates[symbol as Currency];
-      if (!usdRate || usdRate <= 0) continue;
-      const cashPriceUsd = 1 / usdRate;
-      const cashCurrency = ((supportedCurrencies as readonly string[]).includes(symbol) ? symbol : "USD") as Currency;
-      quotes[symbol] = {
-        symbol,
-        price: 1,
-        currency: cashCurrency,
-        priceUsd: cashPriceUsd,
-        dayChangePercent: 0,
-        source: "FX",
-      };
-    }
-  }
 
   return {
     quotes,

@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Coinhabi",
-  description: "A private portfolio tracker for crypto, Taiwan stocks, US stocks, and cash.",
+  description: "A private portfolio tracker for crypto, Taiwan stocks, and US stocks.",
 };
 
 export const viewport: Viewport = {

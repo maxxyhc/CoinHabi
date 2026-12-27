@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { BacktestResult } from "@/lib/backtest";
@@ -44,7 +44,7 @@ const copy: Record<Locale, Copy> = {
     verdict: ({ ret, diff, beat, dd, ddRatio }) =>
       `Your current mix returned ${ret} over the past year, ${diff} points ${beat ? "ahead of" : "behind"} the S&P 500. At its worst it fell ${dd} from a peak, ${ddRatio}× the S&P 500's deepest drop.`,
     excluded: (list, weight) => `Not included (no full-year price history): ${list} · ${weight} of investments`,
-    footnote: "Measured in USD with historical exchange rates. Excludes dividends and cash.",
+    footnote: "Measured in USD with historical exchange rates. Excludes dividends.",
     loading: "Loading a year of prices…",
     empty: "Add investment holdings to see how this mix performed.",
     failed: "Price history is unavailable right now.",
@@ -65,7 +65,7 @@ const copy: Record<Locale, Copy> = {
     verdict: ({ ret, diff, beat, dd, ddRatio }) =>
       `你目前的組合過去一年報酬 ${ret}，比 S&P 500 ${beat ? "多" : "少"} ${diff} 個百分點。最慘的時候曾從高點跌掉 ${dd}，是 S&P 500 最大跌幅的 ${ddRatio} 倍。`,
     excluded: (list, weight) => `未納入（沒有完整一年的價格）：${list} · 占投資部位 ${weight}`,
-    footnote: "以美元計算並套用歷史匯率，不含股息與現金。",
+    footnote: "以美元計算並套用歷史匯率，不含股息。",
     loading: "正在載入一年的價格…",
     empty: "新增投資持倉後，就能看到這個組合的歷史表現。",
     failed: "目前無法取得歷史價格。",
@@ -86,7 +86,7 @@ const copy: Record<Locale, Copy> = {
     verdict: ({ ret, diff, beat, dd, ddRatio }) =>
       `現在の組み合わせの過去1年のリターンは ${ret}、S&P 500 を ${diff} ポイント${beat ? "上回り" : "下回り"}ました。最悪時は高値から ${dd} 下落し、S&P 500 の最大下落の ${ddRatio} 倍でした。`,
     excluded: (list, weight) => `対象外（1年分の価格なし）：${list} · 投資の ${weight}`,
-    footnote: "過去の為替レートで米ドル換算。配当と現金は含みません。",
+    footnote: "過去の為替レートで米ドル換算。配当は含みません。",
     loading: "1年分の価格を読み込み中…",
     empty: "投資の保有を追加すると、この組み合わせの過去の動きを確認できます。",
     failed: "現在、過去の価格を取得できません。",
@@ -139,9 +139,8 @@ const signed = (value: number) => `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`
 
 export function BacktestCard({ holdings, locale }: { holdings: EnrichedHolding[]; locale: Locale }) {
   const c = copy[locale];
-  const investments = useMemo(() => holdings.filter((holding) => holding.asset_type !== "cash"), [holdings]);
   // Refetch only when positions change, not on every price refresh.
-  const signature = investments.map((holding) => `${holding.asset_type}:${holding.symbol}:${holding.quantity}:${holding.lot_size ?? ""}`).sort().join("|");
+  const signature = holdings.map((holding) => `${holding.asset_type}:${holding.symbol}:${holding.quantity}:${holding.lot_size ?? ""}`).sort().join("|");
   const [state, setState] = useState<{ signature: string; result: BacktestResult | null; failed: boolean } | null>(null);
 
   useEffect(() => {
@@ -150,13 +149,13 @@ export function BacktestCard({ holdings, locale }: { holdings: EnrichedHolding[]
     fetch("/api/portfolio/backtest", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ holdings: investments }),
+      body: JSON.stringify({ holdings }),
     })
       .then((response) => response.ok ? response.json() as Promise<BacktestResult | null> : Promise.reject(new Error(String(response.status))))
       .then((result) => { if (!cancelled) setState({ signature, result, failed: false }); })
       .catch(() => { if (!cancelled) setState({ signature, result: null, failed: true }); });
     return () => { cancelled = true; };
-    // `investments` is captured for the request body; `signature` decides when to refetch.
+    // `holdings` is captured for the request body; `signature` decides when to refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
 
@@ -172,7 +171,7 @@ export function BacktestCard({ holdings, locale }: { holdings: EnrichedHolding[]
       <p className="mt-1 max-w-3xl text-sm leading-6 text-titanium">{c.subtitle}</p>
       {status ? (
         <div className="subtle-panel apple-card-sm mt-5 flex h-[280px] items-center justify-center p-6 text-center text-sm text-titanium">{status}</div>
-      ) : result && <BacktestBody c={c} holdings={investments} locale={locale} result={result} />}
+      ) : result && <BacktestBody c={c} holdings={holdings} locale={locale} result={result} />}
     </section>
   );
 }

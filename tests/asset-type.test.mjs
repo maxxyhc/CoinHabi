@@ -30,3 +30,10 @@ test('generic "stock" folds into US/Taiwan by listing; other markets stay generi
   assert.equal(type('SPCX', { market_code: 'JP' }), 'stock');
   assert.equal(resolveAssetType({ asset_type: 'crypto', symbol: 'BTC', market_code: null }), 'crypto');
 });
+
+test('cash rows in an imported sheet are skipped, not turned into stock tickers', () => {
+  const { buildCandidates } = load('lib/holdings-import.ts');
+  const mapping = { asset_type: 0, symbol: 1, name: null, quantity: 2, average_cost: 3, break_even_price: null, cost_currency: null };
+  const rows = buildCandidates([['現金', '台新', 100, 1], ['', 'TWD', 5000, 1], ['美股', 'AAPL', 2, 150]], mapping);
+  assert.equal(rows.map((row) => row.symbol).join(), 'AAPL');
+});

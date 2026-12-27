@@ -60,7 +60,7 @@ export function HoldingBubbles({
   return (
     <svg className="mt-3 w-full" role="img" viewBox={`0 0 ${width} ${height}`}>
       {bubbles.map(({ holding, x, y, r }) => {
-        const day = holding.asset_type === "cash" ? undefined : holding.quote?.dayChangePercent;
+        const day = holding.quote?.dayChangePercent;
         const toneVar = typeof day !== "number" ? "--titanium" : day >= 0 ? "--mint" : "--rose";
         const alpha = typeof day !== "number" ? 0.12 : 0.13 + (Math.min(Math.abs(day), 3) / 3) * 0.22;
         const label = holding.symbol.replace(/\..*$/, "").slice(0, 6);

@@ -1,7 +1,7 @@
 # Coinhabi
 
 A private, USD-first personal finance workspace. Track investments across US
-stocks, Taiwan stocks, crypto, cash, and watch-only public wallet addresses —
+stocks, Taiwan stocks, crypto, and watch-only public wallet addresses —
 then layer on cashflow, recurring bills, debts, budgets, and financial-health
 guidance. Works on desktop and mobile, in five languages.
 
@@ -11,7 +11,7 @@ guidance. Works on desktop and mobile, in five languages.
 ## Features
 
 **Portfolio**
-- US stocks, Taiwan stocks, crypto, and cash in one USD-normalized view
+- US stocks, Taiwan stocks, and crypto in one USD-normalized view
 - Manual holdings plus watch-only wallet tracking (public addresses only)
 - Live prices: Yahoo Finance (stocks), CoinGecko (crypto), FX rate for TWD
 - Symbol search for stocks (Finnhub) and crypto (CoinGecko)

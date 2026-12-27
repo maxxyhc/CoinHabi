@@ -24,8 +24,8 @@ const fx = {usdRates:{USD:1,TWD:32,JPY:160,HKD:8}};
 const holding = (extra={}) => ({asset_type:'us_stock',quantity:2,average_cost:100,cost_currency:'USD',cost_known:true,break_even_price:120,...extra});
 const tx = (amount, type='expense', category='food', currency='USD', date='2026-09-01')=>({amount,transaction_type:type,category,currency,transaction_date:date});
 
-test('cost excludes cash, uses average cost not break-even, and preserves lot size',()=>{
- const result=getInvestmentCost([holding(),holding({asset_type:'tw_stock',quantity:1,average_cost:32,cost_currency:'TWD'}),holding({asset_type:'stock',lot_size:100,quantity:1,average_cost:16,cost_currency:'JPY'}),holding({asset_type:'cash',quantity:10000})],fx);
+test('cost uses average cost not break-even, and preserves lot size',()=>{
+ const result=getInvestmentCost([holding(),holding({asset_type:'tw_stock',quantity:1,average_cost:32,cost_currency:'TWD'}),holding({asset_type:'stock',lot_size:100,quantity:1,average_cost:16,cost_currency:'JPY'})],fx);
  assert.equal(result.total,1210);
  assert.equal(result.count,3);
 });
