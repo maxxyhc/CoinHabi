@@ -302,6 +302,51 @@ input[type="checkbox"] {
   border-color: color-mix(in srgb, rgb(var(--line)) 72%, rgb(var(--ink)));
 }
 
+/* Amount input with its currency attached, so the pair reads as one value. */
+.money-field {
+  display: flex;
+  height: 56px;
+  align-items: center;
+  border-radius: 14px;
+  border: 1px solid rgb(var(--line));
+  background: var(--input);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.money-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.money-field input {
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  padding: 0 0 0 16px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: rgb(var(--ink));
+  font-size: 20px;
+  font-weight: 600;
+}
+.money-field input::placeholder { color: rgb(var(--titanium)); font-weight: 500; }
+.money-field__currency {
+  height: 100%;
+  flex-shrink: 0;
+  padding: 0 10px 0 6px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: rgb(var(--titanium));
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.money-field__currency option { color: rgb(var(--ink)); background: var(--surface-raised); }
+.money-field__currency:focus-visible { color: rgb(var(--ink)); }
+
+.holding-picked { animation: holding-picked 260ms cubic-bezier(.22, 1, .36, 1); }
+@keyframes holding-picked { from { transform: translateY(6px); opacity: .3; } }
+
 .pill-panel {
   border: 1px solid rgb(var(--line));
   border-radius: 999px;
@@ -343,47 +388,19 @@ input[type="checkbox"] {
   }
 }
 
-/* Financial map: income branches into four persistent financial categories. */
-.finance-tree { --tree-gap: 48px; display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.3fr); gap: var(--tree-gap); align-items: stretch; padding: 12px 0; max-width: 860px; margin-left: auto; margin-right: auto; }
-.finance-tree-source { position: relative; display: flex; align-items: flex-start; padding-top: 140px; }
-.finance-tree-source::after { content: ""; position: absolute; top: 220px; left: 100%; width: calc(var(--tree-gap) / 2); border-top: 2px solid rgb(var(--line)); }
-.finance-tree-card { width: 100%; min-width: 0; height: 136px; padding: 16px 20px; border: 1px solid rgb(var(--line)); border-left: 3px solid var(--accent); border-radius: 20px; background: var(--surface-raised); box-shadow: var(--shadow-soft); }
-.finance-tree-income { height: 160px; border-left-width: 1px; border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: linear-gradient(135deg, var(--accent-soft), var(--surface-raised)); }
-.finance-tree-branches { position: relative; display: grid; gap: 16px; }
-.finance-tree-branches::before { content: ""; position: absolute; top: 68px; bottom: 68px; left: calc(var(--tree-gap) / -2); border-left: 2px solid rgb(var(--line)); }
-.finance-tree-branch { position: relative; }
-.finance-tree-branch::before { content: ""; position: absolute; top: 68px; right: 100%; width: calc(var(--tree-gap) / 2); border-top: 2px solid rgb(var(--line)); }
-.finance-tree-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.finance-tree-amount { margin-top: 8px; color: rgb(var(--ink)); font-size: clamp(16px, 2.2vw, 26px); line-height: 1.2; font-weight: 650; letter-spacing: -0.035em; overflow-wrap: anywhere; }
-@media (max-width: 639px) {
-  .finance-tree { --tree-gap: 28px; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.35fr); }
-  .finance-tree-card { padding: 14px 10px; border-radius: 16px; }
-  .finance-tree-amount { font-size: 17px; }
+/* Money river: each stream is as wide as its share of the month, with coins carried along it. */
+.money-river { position: relative; }
+.money-river > svg { position: absolute; inset: 0; overflow: visible; }
+.money-river__stream { transition: opacity 220ms ease; }
+.money-river__coin { fill: var(--gold-light); stroke: var(--gold-dark); stroke-width: 1; }
+.money-river__row {
+  position: absolute; right: 0; display: flex; align-items: center; gap: 10px;
+  padding: 0 8px 0 10px; border-radius: 14px; text-align: left;
+  transition: opacity 220ms ease, background-color 160ms ease;
 }
-
-.finance-tree { position: relative; }
-.finance-flow-overlay { z-index: 2; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-/* Electric current: a gold bolt runs income → target along the connector, then the target card flashes in its own color. */
-.finance-flow-wire { fill: none; stroke: var(--flow-current); stroke-width: 1.5; animation: finance-flow-wire 2.4s ease both; }
-.finance-flow-overlay { --flow-current: color-mix(in srgb, var(--accent) 45%, #fff6d8); }
-.finance-flow-glow { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--flow-current) 70%, transparent)) drop-shadow(0 0 12px color-mix(in srgb, var(--flow-current) 45%, transparent)); animation: finance-flow-flicker .14s steps(2, jump-none) infinite; }
-.finance-flow-bolt,
-.finance-flow-core { fill: none; stroke-linecap: round; stroke-dasharray: 24 100; stroke-dashoffset: 24; animation: finance-flow-run 1.8s cubic-bezier(.55, 0, .35, 1) both; }
-.finance-flow-bolt { stroke: var(--flow-current); stroke-opacity: .55; stroke-width: 4; }
-.finance-flow-core { stroke: #fffbea; stroke-opacity: .7; stroke-width: 1.5; }
-.finance-flow-arrival { --flow-color: var(--accent); animation: finance-flow-arrival 2.6s ease 1.75s both; }
-.finance-flow-income-arrival { animation-delay: 0s; }
-@keyframes finance-flow-run { to { stroke-dashoffset: -100; } }
-@keyframes finance-flow-flicker { 0% { opacity: 1; } 100% { opacity: .72; } }
-@keyframes finance-flow-wire { 0%, 100% { opacity: 0; } 15%, 70% { opacity: .45; } }
-@keyframes finance-flow-arrival {
-  0%, 100% { box-shadow: var(--shadow-soft); }
-  12%, 35% { box-shadow: 0 0 0 3px var(--flow-color), 0 0 40px 4px color-mix(in srgb, var(--flow-color) 75%, transparent); animation-timing-function: ease-out; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .finance-flow-overlay { display: none; }
-  .finance-flow-arrival { animation: none; outline: 2px solid var(--flow-color); outline-offset: 2px; }
-}
+.money-river__row:hover, .money-river__row[aria-expanded="true"] { background: var(--surface-hover); }
+.money-river__row.is-new { animation: money-river-new 1.4s cubic-bezier(.22, 1, .36, 1) 3; }
+@keyframes money-river-new { 0% { background: color-mix(in srgb, var(--stream) 42%, transparent); } 100% { background: transparent; } }
 
 /* Initial-load indicator: a hopping, flipping coin. */
 .coin-loader { position: relative; display: flex; height: 92px; width: 64px; flex-direction: column; align-items: center; justify-content: flex-end; }

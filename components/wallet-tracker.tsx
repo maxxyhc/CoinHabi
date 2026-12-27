@@ -162,7 +162,7 @@ export function WalletTracker({
           const savedCost = existingByAsset.get(asset.assetId);
           const gainCalculationMode = savedCost
             ? resolveGainCalculationMode(savedCost)
-            : "estimated";
+            : "average_cost";
           return {
             user_id: userId,
             asset_type: "crypto" as const,

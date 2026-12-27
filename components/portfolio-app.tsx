@@ -71,12 +71,12 @@ import { TradingViewWidget, toTradingViewSymbol } from "@/components/tradingview
 import { WalletTracker } from "@/components/wallet-tracker";
 import { HoldingsImport } from "@/components/holdings-import";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { StockSymbolSearch } from "@/components/stock-symbol-search";
 import { MobilePortfolioApp } from "@/components/mobile-portfolio-app";
 import { BankMark } from "@/components/bank-mark";
 import { HoldingBubbles } from "@/components/holding-bubbles";
 import { GainCoverageWarning } from "@/components/gain-coverage-warning";
-import { GainCalculationModeSelector } from "@/components/gain-calculation-mode-selector";
+import { formatHoldingQuantity, formatTaiwanShares, HoldingFacts } from "@/components/holding-facts";
+import { HoldingForm } from "@/components/holding-form";
 import { BacktestCard } from "@/components/backtest-card";
 import { EarningsCalendar } from "@/components/earnings-calendar";
 import { HoldingsNews } from "@/components/holdings-news";
@@ -123,7 +123,7 @@ import {
 import { AppLoader } from "@/components/app-loader";
 import { getDictionary, isLocale, localeNames, localeOrder, tx } from "@/lib/i18n";
 import { supportedCurrencies, totalBudgetCategory } from "@/lib/types";
-import type { AssetType, CashflowTransaction, CashflowTransactionInput, CashflowType, CryptoSearchResult, Currency, Debt, DebtInput, DebtType, EnrichedHolding, Holding, HoldingInput, InvestmentSaleInput, InvestmentTransaction, Locale, MarketResponse, MonthlyBudget, MonthlyBudgetInput, RecurringExpense, RecurringExpenseInput } from "@/lib/types";
+import type { AssetType, CashflowTransaction, CashflowTransactionInput, CashflowType, Currency, Debt, DebtInput, DebtType, EnrichedHolding, Holding, HoldingInput, InvestmentSaleInput, InvestmentTransaction, Locale, MarketResponse, MonthlyBudget, MonthlyBudgetInput, RecurringExpense, RecurringExpenseInput } from "@/lib/types";
 
 type Tab = "dashboard" | "holdings" | "quantities" | "bank" | "cashflow" | "financialHealth" | "charts" | "analysis" | "earnings" | "settings";
 
@@ -132,10 +132,10 @@ const emptyForm: HoldingInput = {
   asset_type: "stock",
   symbol: "",
   name: "",
-  quantity: "0",
+  quantity: "",
   average_cost: "",
   break_even_price: "",
-  gain_calculation_mode: "estimated",
+  gain_calculation_mode: "average_cost",
   cost_currency: "USD",
   market_data_id: null,
   market_code: null,
@@ -342,6 +342,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
   const [notice, setNotice] = useState("");
   const [savingCashflow, setSavingCashflow] = useState(false);
   const savingCashflowRef = useRef(false);
+  const [savingHolding, setSavingHolding] = useState(false);
+  const savingHoldingRef = useRef(false);
   const [biometricLock, setBiometricLock] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [nativePlatform, setNativePlatform] = useState(false);
@@ -914,15 +916,29 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     });
   }
 
-  async function saveHolding(event: React.FormEvent<HTMLFormElement>) {
+  async function saveHolding(event: React.FormEvent<HTMLFormElement>): Promise<boolean> {
     event.preventDefault();
+    // A repeated tap would merge the same quantity into the position twice.
+    if (savingHoldingRef.current) return false;
+    savingHoldingRef.current = true;
+    setSavingHolding(true);
+    setError("");
+    try {
+      return await persistHolding();
+    } finally {
+      savingHoldingRef.current = false;
+      setSavingHolding(false);
+    }
+  }
+
+  async function persistHolding(): Promise<boolean> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Changes are not saved."));
-      return;
+      return false;
     }
     if (!supabase || !userId) {
       setError("Supabase is not ready.");
-      return;
+      return false;
     }
 
     const quantity = Number(form.quantity || 0);
@@ -944,13 +960,13 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     }
     if (!Number.isFinite(quantity) || !Number.isFinite(averageCost)) {
       setError("Quantity and average cost must be valid numbers.");
-      return;
+      return false;
     }
     // A new zero-quantity position is an empty row that later gets mistaken for
     // the real one and edited into a duplicate.
     if (!editingId && form.asset_type !== "cash" && quantity <= 0) {
       setError(tx(locale, "Quantity must be greater than zero."));
-      return;
+      return false;
     }
     if (
       editingId &&
@@ -960,14 +976,14 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       quantity < editingHolding.quantity
     ) {
       setError(getQuantityDecreaseHelp(locale));
-      return;
+      return false;
     }
     if (
       gainCalculationMode === "break_even" &&
       (breakEvenPrice === null || !Number.isFinite(breakEvenPrice) || breakEvenPrice <= 0)
     ) {
       setError(t.breakEvenInvalid);
-      return;
+      return false;
     }
 
     if (editingId && editingWalletCost) {
@@ -984,18 +1000,18 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
 
       if (costError) {
         setError(costError.message);
-        return;
+        return false;
       }
 
       resetForm();
       await loadHoldings();
-      return;
+      return true;
     }
 
     const isCash = form.asset_type === "cash";
     if (isCash && !form.name.trim()) {
       setError(tx(locale, "Enter a bank name."));
-      return;
+      return false;
     }
     const payload = {
       ...form,
@@ -1027,7 +1043,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
 
       if (findError) {
         setError(findError.message);
-        return;
+        return false;
       }
 
       const existing = matches?.[0];
@@ -1056,13 +1072,14 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
 
         if (mergeError) {
           setError(mergeError.message);
-          return;
+          return false;
         }
 
         hapticSuccess();
+    setNotice(savedNotice(locale, editingId ? "updated" : "holding"));
         resetForm();
         await loadHoldings();
-        return;
+        return true;
       }
     }
 
@@ -1073,12 +1090,14 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     const { error: saveError } = await query;
     if (saveError) {
       setError(saveError.message);
-      return;
+      return false;
     }
 
     hapticSuccess();
+    setNotice(savedNotice(locale, editingId ? "updated" : "holding"));
     resetForm();
     await loadHoldings();
+    return true;
   }
 
   async function recordInvestmentSale(input: InvestmentSaleInput) {
@@ -1515,6 +1534,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
         onEditCashflow={startEditCashflow}
         onDeleteCashflow={deleteCashflowTransaction}
         editingHolding={Boolean(editingId)}
+        editingWalletHolding={editingWalletCost ? enriched.find((holding) => holding.id === editingId) ?? null : null}
         editingRecurring={Boolean(editingRecurringId)}
         enriched={enriched}
         error={error}
@@ -1557,6 +1577,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
         onSaveCashflow={saveCashflowTransaction}
         onSaveDebt={saveDebt}
         onSaveHolding={saveHolding}
+        savingHolding={savingHolding}
         onSaveRecurring={saveRecurringExpense}
         onDeleteAccount={deleteAccount}
         onSignOut={signOut}
@@ -1668,6 +1689,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
               onEdit={startEdit}
               onSell={setSellingHolding}
               onReset={resetForm}
+              error={error}
+              saving={savingHolding}
               onSave={saveHolding}
               onUpdateForm={updateForm}
               onHoldingsChanged={loadHoldings}
@@ -1689,6 +1712,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
               onDelete={deleteHolding}
               onEdit={startEdit}
               onReset={resetCashForm}
+              error={error}
+              saving={savingHolding}
               onSave={saveHolding}
               onUpdateForm={updateForm}
               onHoldingsChanged={loadHoldings}
@@ -3836,9 +3861,11 @@ function HoldingsView({
   editingId,
   editingWalletCost,
   enriched,
+  error,
   form,
   investmentTransactions,
   locale,
+  saving,
   t,
   userId,
   onClearAll,
@@ -3855,9 +3882,11 @@ function HoldingsView({
   editingId: string | null;
   editingWalletCost: boolean;
   enriched: EnrichedHolding[];
+  error: string;
   form: HoldingInput;
   investmentTransactions?: InvestmentTransaction[];
   locale: Locale;
+  saving: boolean;
   t: ReturnType<typeof getDictionary>;
   userId: string;
   onClearAll: () => void;
@@ -3869,14 +3898,12 @@ function HoldingsView({
   onUpdateForm: <K extends keyof HoldingInput>(key: K, value: HoldingInput[K]) => void;
   onHoldingsChanged: () => Promise<void>;
 }) {
-  const [mode, setMode] = useState<"manual" | "wallet">("manual");
-  const [manualTab, setManualTab] = useState<"form" | "import">("form");
+  const [addMode, setAddMode] = useState<"form" | "import" | "wallet">("form");
   const [holdingsView, setHoldingsView] = useState<"bubbles" | "list">(() => {
     if (typeof window === "undefined" || cashOnly) return "list";
     return window.localStorage.getItem("holdingsView") === "list" ? "list" : "bubbles";
   });
   const [selectedBubble, setSelectedBubble] = useState<EnrichedHolding | null>(null);
-  const money = useMoney();
   const visibleHoldings = enriched.filter((holding) => cashOnly ? holding.asset_type === "cash" : holding.asset_type !== "cash");
 
   function selectHoldingsView(next: "bubbles" | "list") {
@@ -3889,223 +3916,53 @@ function HoldingsView({
     : null;
 
   useEffect(() => {
-    if (editingId) setManualTab("form");
+    if (editingId) setAddMode("form");
   }, [editingId]);
 
   return (
     <div className="space-y-6">
-      {!cashOnly && <div className="pill-panel inline-flex p-1">
-        <button className={clsx("focus-ring rounded-full px-4 py-2 text-sm", mode === "manual" ? "primary-button" : "text-titanium")} onClick={() => setMode("manual")} type="button">{tx(locale, "Manual")}</button>
-        <button className={clsx("focus-ring rounded-full px-4 py-2 text-sm", mode === "wallet" ? "primary-button" : "text-titanium")} onClick={() => setMode("wallet")} type="button">{tx(locale, "Address tracking")}</button>
+      {!cashOnly && !editingId && <div className="pill-panel inline-flex p-1">
+        {([
+          { id: "form", label: tx(locale, "Manual") },
+          { id: "import", label: tx(locale, "Import Excel") },
+          { id: "wallet", label: tx(locale, "Address tracking") },
+        ] as const).map((option) => (
+          <button
+            aria-pressed={addMode === option.id}
+            className={clsx("focus-ring min-h-10 rounded-full px-4 text-sm", addMode === option.id ? "primary-button" : "text-titanium")}
+            key={option.id}
+            onClick={() => setAddMode(option.id)}
+            type="button"
+          >
+            {option.label}
+          </button>
+        ))}
       </div>}
-      {!cashOnly && mode === "wallet" ? (
+      {!cashOnly && addMode === "wallet" ? (
         <WalletTracker demo={demo} locale={locale} userId={userId} onHoldingsChanged={onHoldingsChanged} />
       ) : (
         <div className="space-y-5">
           <section className="glass-panel apple-card p-5">
-            {editingId ? (
-              <div className="mb-5 flex items-center gap-2">
-                <Plus size={20} className="text-mint" />
-                <h3 className="text-xl font-semibold text-ink">
-                  {editingWalletCost ? (tx(locale, "Edit cost")) : cashOnly ? tx(locale, "Edit cash account") : t.editHolding}
-                </h3>
-              </div>
-            ) : (
-              <div className="pill-panel mb-5 inline-flex p-1">
-                {!cashOnly && <>
-                  <button className={clsx("focus-ring rounded-full px-4 py-2 text-sm", manualTab === "form" ? "primary-button" : "text-titanium")} onClick={() => setManualTab("form")} type="button">{tx(locale, "Add holding")}</button>
-                  <button className={clsx("focus-ring rounded-full px-4 py-2 text-sm", manualTab === "import" ? "primary-button" : "text-titanium")} onClick={() => setManualTab("import")} type="button">{tx(locale, "Import Excel")}</button>
-                </>}
-                {cashOnly && <span className="px-3 py-2 text-sm font-semibold text-ink">{tx(locale, "Cash accounts")}</span>}
-              </div>
-            )}
-            {editingId || cashOnly || manualTab === "form" ? (
-            <>
-            {editingWalletHolding && (
-              <div className="subtle-panel apple-card-sm mb-5 flex flex-wrap items-center justify-between gap-3 p-4">
-                <div>
-                  <p className="font-semibold text-ink">{editingWalletHolding.symbol}</p>
-                  <p className="mt-1 text-sm text-titanium">{editingWalletHolding.name}</p>
-                </div>
-                <div className="text-right text-sm text-titanium">
-                  <p>{editingWalletHolding.source_label}</p>
-                  <p className="mt-1">{editingWalletHolding.quantity.toLocaleString("en-US", { maximumFractionDigits: 8 })}</p>
-                </div>
-              </div>
-            )}
-            <form
-              className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
-              onSubmit={onSave}
-            >
-              {!editingWalletCost && !cashOnly && <Field label={t.type}>
-                <select
-                  className="input-control focus-ring w-full px-3 text-ink"
-                  value={form.asset_type === "crypto" ? "crypto" : "stock"}
-                  onChange={(event) => {
-                    const nextType = event.target.value === "crypto" ? "crypto" : "stock";
-                    onUpdateForm("asset_type", nextType);
-                    onUpdateForm("symbol", "");
-                    onUpdateForm("name", "");
-                    onUpdateForm("market_data_id", null);
-                    onUpdateForm("market_code", null);
-                    onUpdateForm("exchange_code", null);
-                    onUpdateForm("quote_currency", nextType === "crypto" ? "USD" : null);
-                    onUpdateForm("lot_size", 1);
-                    onUpdateForm("break_even_price", "");
-                    onUpdateForm("gain_calculation_mode", "estimated");
-                    onUpdateForm("average_cost", "");
-                    onUpdateForm("cost_currency", "USD");
-                  }}
-                >
-                  <option value="crypto">{t.crypto}</option>
-                  <option value="stock">{t.stock}</option>
-                </select>
-              </Field>}
-              {!editingWalletCost && !cashOnly && <Field label={t.symbol}>
-                {form.asset_type === "crypto" ? (
-                  <CryptoSearch value={form.symbol} locale={locale} onChange={(value) => onUpdateForm("symbol", value)} onSelect={(coin) => {
-                    onUpdateForm("symbol", coin.symbol);
-                    onUpdateForm("name", coin.name);
-                    onUpdateForm("market_data_id", coin.id);
-                  }} />
-                ) : (
-                  <StockSymbolSearch value={form.symbol} locale={locale} onChange={(value) => {
-                    onUpdateForm("symbol", value);
-                    onUpdateForm("market_data_id", null);
-                    onUpdateForm("market_code", null);
-                    onUpdateForm("exchange_code", null);
-                    onUpdateForm("quote_currency", null);
-                    onUpdateForm("lot_size", 1);
-                  }} onSelect={(result) => {
-                    onUpdateForm("asset_type", result.assetType);
-                    onUpdateForm("symbol", result.symbol);
-                    if (result.description) onUpdateForm("name", result.description);
-                    onUpdateForm("market_data_id", null);
-                    onUpdateForm("market_code", result.market);
-                    onUpdateForm("exchange_code", result.exchange);
-                    onUpdateForm("quote_currency", result.currency);
-                    onUpdateForm("lot_size", result.lotSize);
-                    onUpdateForm("cost_currency", result.currency);
-                  }} />
-                )}
-              </Field>}
-              {!editingWalletCost && <Field label={cashOnly ? tx(locale, "Bank name") : t.name}>
-                <input
-                  className="input-control focus-ring w-full px-3 text-ink"
-                  value={form.name}
-                  onChange={(event) => onUpdateForm("name", event.target.value)}
-                  required={cashOnly}
-                />
-              </Field>}
-              {!editingWalletCost && <Field label={form.asset_type === "tw_stock" ? t.quantityLots : form.asset_type === "cash" ? tx(locale, "Cash balance") : t.quantity}>
-                <input
-                  className="input-control focus-ring w-full px-3 text-ink"
-                  inputMode={form.asset_type === "tw_stock" ? "numeric" : "decimal"}
-                  type="text"
-                  value={form.quantity}
-                  onChange={(event) => {
-                    const nextValue = sanitizeNumericInput(event.target.value, form.asset_type !== "tw_stock");
-                    if (nextValue !== null) onUpdateForm("quantity", nextValue);
-                  }}
-                  onBlur={() => {
-                    if (form.quantity === "") onUpdateForm("quantity", "0");
-                  }}
-                />
-              </Field>}
-              {form.asset_type !== "cash" && <Field label={t.averageCost}>
-                <input
-                  className="input-control focus-ring w-full px-3 text-ink"
-                  inputMode="decimal"
-                  type="text"
-                  value={form.average_cost}
-                  onChange={(event) => {
-                    const nextValue = sanitizeNumericInput(event.target.value, true);
-                    if (nextValue !== null) onUpdateForm("average_cost", nextValue);
-                  }}
-                  onBlur={() => {
-                    if (form.average_cost === "") onUpdateForm("average_cost", "0");
-                  }}
-                />
-              </Field>}
-              {form.asset_type !== "cash" && <label className="input-control mt-7 flex h-12 items-center gap-3 px-3 text-sm text-ink">
-                <input className="h-4 w-4" checked={form.cost_known !== false} onChange={(event) => onUpdateForm("cost_known", event.target.checked)} type="checkbox" />
-                {t.costKnown}
-              </label>}
-              {form.asset_type !== "cash" && form.gain_calculation_mode === "break_even" && (
-                <div>
-                  <Field label={t.breakEvenPrice}>
-                    <input
-                      aria-describedby="break-even-help"
-                      className="input-control focus-ring w-full px-3 text-ink"
-                      inputMode="decimal"
-                      type="text"
-                      value={form.break_even_price}
-                      onChange={(event) => {
-                        const nextValue = sanitizeNumericInput(event.target.value, true);
-                        if (nextValue !== null) onUpdateForm("break_even_price", nextValue);
-                      }}
-                    />
-                  </Field>
-                  <p id="break-even-help" className="mt-1.5 text-xs leading-5 text-titanium">
-                    {t.breakEvenHelp}
-                  </p>
-                </div>
-              )}
-              <Field label={t.currency}>
-                <select
-                  className="input-control focus-ring w-full px-3 text-ink"
-                  value={form.cost_currency}
-                  onChange={(event) => {
-                    const currency = event.target.value as Currency;
-                    onUpdateForm("cost_currency", currency);
-                    if (form.asset_type === "cash") {
-                      onUpdateForm("average_cost", "1");
-                      onUpdateForm("gain_calculation_mode", "average_cost");
-                      onUpdateForm("cost_known", true);
-                    }
-                  }}
-                >
-                  {supportedCurrencies.map((currency) => (
-                    <option key={currency} value={currency}>{currency}</option>
-                  ))}
-                </select>
-              </Field>
-              {form.asset_type !== "cash" && (
-                <div className="md:col-span-2 xl:col-span-4">
-                  <GainCalculationModeSelector
-                    locale={locale}
-                    value={form.gain_calculation_mode}
-                    onChange={(nextMode) => {
-                      onUpdateForm("gain_calculation_mode", nextMode);
-                      if (nextMode !== "break_even") {
-                        onUpdateForm("break_even_price", "");
-                      }
-                    }}
-                  />
-                  {form.asset_type === "tw_stock" && (
-                    <p className="mt-2 rounded-2xl border border-amber/25 bg-amber/10 px-3.5 py-2.5 text-xs leading-5 text-titanium">
-                      {t.twStockBreakEvenSuggestion}
-                    </p>
-                  )}
-                </div>
-              )}
-              {cashOnly && (
-                <p className="-mt-2 text-xs leading-5 text-titanium md:col-span-2 xl:col-span-4">
-                  {tx(locale, "Cash balances use the selected currency and are converted using live FX rates.")}
-                </p>
-              )}
-              <div className="flex gap-3 md:col-span-2 xl:col-span-4">
-                <button className="primary-button focus-ring flex-1 rounded-full px-4 py-3 font-medium" type="submit">
-                  {t.save}
-                </button>
-                {editingId && (
-                  <button className="interactive-muted focus-ring rounded-full border border-line px-4 py-3 text-ink" type="button" onClick={onReset}>
-                    {t.cancel}
-                  </button>
-                )}
-              </div>
-            </form>
-            </>
+            <h3 className="mb-6 text-xl font-semibold text-ink">
+              {editingId
+                ? editingWalletCost ? tx(locale, "Edit cost") : cashOnly ? tx(locale, "Edit cash account") : t.editHolding
+                : cashOnly ? tx(locale, "Add cash account") : addMode === "import" ? tx(locale, "Import Excel") : tx(locale, "Add holding")}
+            </h3>
+            {editingId || cashOnly || addMode === "form" ? (
+              <HoldingForm
+                cashOnly={cashOnly}
+                editing={Boolean(editingId)}
+                error={error}
+                form={form}
+                key={editingId ?? "new"}
+                layout="page"
+                locale={locale}
+                saving={saving}
+                walletHolding={editingWalletHolding}
+                onCancel={editingId ? onReset : undefined}
+                onSave={onSave}
+                onUpdate={onUpdateForm}
+              />
             ) : (
               <HoldingsImport
                 demo={demo}
@@ -4169,36 +4026,11 @@ function HoldingsView({
                 </div>
                 {selectedBubble && (() => {
                   const holding = visibleHoldings.find((item) => item.id === selectedBubble.id) ?? selectedBubble;
-                  const dayPercent = holding.asset_type === "cash" ? undefined : holding.quote?.dayChangePercent;
                   return (
                     <div className="subtle-panel apple-card-sm p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="truncate text-lg font-semibold text-ink">{holding.symbol}</p>
-                          <p className="mt-0.5 truncate text-xs text-titanium">{holding.name}</p>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <p className="font-semibold text-ink">{money.fmtUsd(holding.valueUsd)}</p>
-                          <div className="mt-0.5 flex items-center justify-end gap-0.5">
-                            <p className={clsx("text-xs", !holding.gainKnown ? "text-titanium" : holding.gainUsd >= 0 ? "text-mint" : "text-rose")}>
-                              {!holding.gainKnown ? "N/A" : formatPercent(holding.gainPercent)}
-                            </p>
-                            {holding.gainEstimated && (
-                              <GainCoverageWarning compact label={t.gainEstimateWarning} text={t.gainEstimateWarning} />
-                            )}
-                          </div>
-                          {typeof dayPercent === "number" && (
-                            <span className={clsx("mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold", dayPercent >= 0 ? "bg-mint/10 text-mint" : "bg-rose/10 text-rose")}>
-                              {dayPercent >= 0 ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
-                              {formatPercent(dayPercent)} {tx(locale, "1D")}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-[var(--surface-muted)] p-3 text-xs">
-                        <div><p className="text-[10px] text-titanium">{tx(locale, "Quantity")}</p><p className="mt-1 font-semibold text-ink">{holding.quantity}</p></div>
-                        <div><p className="text-[10px] text-titanium">{tx(locale, "Avg. cost")}</p><p className="mt-1 font-semibold text-ink">{holding.cost_known === false ? "N/A" : money.fmtAmount(holding.average_cost, holding.cost_currency)}</p></div>
-                      </div>
+                      <p className="truncate text-lg font-semibold text-ink">{holding.symbol}</p>
+                      <p className="mb-4 mt-0.5 truncate text-sm text-titanium">{holding.name}</p>
+                      <HoldingFacts holding={holding} locale={locale} />
                       {!demo && (
                         <div className={clsx("mt-4 grid gap-2", holding.source_kind === "wallet" || !onSell ? "grid-cols-2" : "grid-cols-3")}>
                           {holding.source_kind !== "wallet" && onSell && (
@@ -4329,11 +4161,11 @@ function HoldingQuantitySummary({
 }) {
   const zh = locale === "zh";
   const labels = {
-    zh: { total: "持有資產", unit: "種", otherStocks: "其他市場股票", help: "同類別、同代號的持倉合計為一種資產；不是持有股數。" },
-    en: { total: "Assets held", unit: "distinct assets", otherStocks: "Other stock markets", help: "Positions with the same type and symbol count as one asset, not the number of shares." },
-    ja: { total: "保有資産", unit: "種類", otherStocks: "その他市場の株式", help: "同じ種類・銘柄の保有分を1種類として集計します。株数ではありません。" },
-    ko: { total: "보유 자산", unit: "종류", otherStocks: "기타 시장 주식", help: "동일 유형과 종목의 보유분은 한 종류로 계산합니다. 주식 수량이 아닙니다." },
-    es: { total: "Activos en cartera", unit: "activos distintos", otherStocks: "Otros mercados bursátiles", help: "Las posiciones del mismo tipo y símbolo cuentan como un activo, no como número de acciones." },
+    zh: { unit: "種資產", otherStocks: "其他市場股票" },
+    en: { unit: "distinct assets", otherStocks: "Other stock markets" },
+    ja: { unit: "種類の資産", otherStocks: "その他市場の株式" },
+    ko: { unit: "종 자산", otherStocks: "기타 시장 주식" },
+    es: { unit: "activos distintos", otherStocks: "Otros mercados bursátiles" },
   }[locale];
   const summary = useMemo(() => {
     const groups = enriched.reduce<Map<string, { assetType: AssetType; name: string; quantity: number; symbol: string }>>((acc, holding) => {
@@ -4393,46 +4225,12 @@ function HoldingQuantitySummary({
 
   return (
     <div className="space-y-5">
-      <section className="glass-panel apple-card relative overflow-hidden p-5 sm:p-6">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-[var(--accent)] opacity-[0.06] blur-3xl"
-        />
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-titanium">
-              <ListChecks aria-hidden="true" className="text-[var(--accent)]" size={14} />
-              {tx(locale, "Position inventory")}
-            </div>
-            <h3 className="mt-4 text-3xl font-semibold tracking-[-0.045em] text-ink">
-              {tx(locale, "Quantities")}
-            </h3>
-          </div>
-          <div className="subtle-panel apple-card-sm min-w-[150px] p-4 text-right">
-            <p className="text-xs font-medium text-titanium">{labels.total}</p>
-            <p className="mt-1 text-3xl font-semibold tracking-[-0.05em] text-ink">{summary.length}</p>
-            <p className="mt-1 text-xs text-titanium">{labels.unit}</p>
-          </div>
-        </div>
-
-        <p className="relative mt-4 text-xs leading-5 text-titanium">{labels.help}</p>
-        <div className="relative mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
-          {groupedSummary.map(({ assetType, items }) => {
-            const count = items.length;
-            return (
-              <div className="subtle-panel apple-card-sm flex items-center gap-3 px-4 py-3" key={assetType}>
-                <span className={clsx("flex h-9 w-9 items-center justify-center rounded-xl bg-white/10", typeTone[assetType])}>
-                  {typeIcons[assetType]}
-                </span>
-                <div>
-                  <p className="text-xs text-titanium">{assetType === "stock" ? labels.otherStocks : t[assetType]}</p>
-                  <p className="mt-0.5 text-lg font-semibold text-ink">{count}</p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1 px-1 text-sm text-titanium">
+        <span><span className="text-lg font-semibold text-ink">{summary.length}</span> {labels.unit}</span>
+        {groupedSummary.map(({ assetType, items }) => (
+          <span key={assetType}>{assetType === "stock" ? labels.otherStocks : t[assetType]} <span className="font-semibold text-ink">{items.length}</span></span>
+        ))}
+      </p>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         {groupedSummary.map((group) => (
@@ -4501,54 +4299,6 @@ function HoldingQuantitySummary({
           </section>
         ))}
       </div>
-    </div>
-  );
-}
-
-function CryptoSearch({ value, locale, onChange, onSelect }: { value: string; locale: Locale; onChange: (value: string) => void; onSelect: (coin: CryptoSearchResult) => void }) {
-  const [results, setResults] = useState<CryptoSearchResult[]>([]);
-  const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (value.trim().length < 2 || !open) {
-      setResults([]);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setLoading(true);
-      try {
-        const response = await fetch(`/api/market/crypto-search?q=${encodeURIComponent(value)}`, { signal: controller.signal });
-        const data = (await response.json()) as { results?: CryptoSearchResult[] };
-        setResults(data.results ?? []);
-      } catch (searchError) {
-        if (!(searchError instanceof DOMException && searchError.name === "AbortError")) setResults([]);
-      } finally {
-        setLoading(false);
-      }
-    }, 300);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [open, value]);
-
-  return (
-    <div className="relative">
-      <input className="input-control focus-ring w-full px-3 text-ink" placeholder={tx(locale, "Search coin name or symbol")} value={value} onFocus={() => setOpen(true)} onChange={(event) => { onChange(event.target.value); setOpen(true); }} required />
-      {open && value.length >= 2 && (
-        <div className="glass-panel apple-card-sm absolute z-20 mt-2 max-h-72 w-full overflow-y-auto p-1">
-          {loading && <p className="px-3 py-3 text-sm text-titanium">{tx(locale, "Searching...")}</p>}
-          {!loading && results.map((coin) => (
-            <button key={coin.id} className="focus-ring flex w-full items-center justify-between rounded-xl px-3 py-2 text-left hover:bg-white/10" onMouseDown={(event) => event.preventDefault()} onClick={() => { onSelect(coin); setOpen(false); }} type="button">
-              <span><span className="font-medium text-ink">{coin.name}</span><span className="ml-2 text-xs text-titanium">{coin.symbol}</span></span>
-              <span className="text-xs text-titanium">{coin.marketCapRank ? `#${coin.marketCapRank}` : ""}</span>
-            </button>
-          ))}
-          {!loading && !results.length && <p className="px-3 py-3 text-sm text-titanium">{tx(locale, "No coins found")}</p>}
-        </div>
-      )}
     </div>
   );
 }
@@ -5151,7 +4901,7 @@ function HoldingsTable({
         <thead className="bg-white/5 text-xs uppercase tracking-[0.08em] text-titanium">
           <tr>
             <th className="w-[230px] px-4 py-3">{cashOnly ? t.bank : t.symbol}</th>
-            <th className="w-[120px] px-4 py-3">{cashOnly ? t.currency : t.type}</th>
+            {(cashOnly || compact) && <th className="w-[120px] px-4 py-3">{cashOnly ? t.currency : t.type}</th>}
             {cashOnly ? (
               <>
                 <th className="w-[160px] px-4 py-3 text-right">{t.originalBalance}</th>
@@ -5159,18 +4909,13 @@ function HoldingsTable({
               </>
             ) : (
               <>
-                <th className="w-[140px] px-4 py-3 text-right">{t.averageCost}</th>
-                {compact ? (
-                  <>
-                    <th className="w-[145px] px-4 py-3 text-right">{t.netGain}</th>
-                    <th className="w-[130px] px-4 py-3 text-right">{t.currentPrice}</th>
-                  </>
-                ) : (
-                  <>
-                    <th className="w-[130px] px-4 py-3 text-right">{t.currentPrice}</th>
-                    <th className="w-[145px] px-4 py-3 text-right">{t.netGain}</th>
-                  </>
-                )}
+                {compact && <th className="w-[140px] px-4 py-3 text-right">{t.averageCost}</th>}
+                <th className="w-[145px] px-4 py-3 text-right">{t.netGain}</th>
+                <th className="w-[130px] px-4 py-3 text-right">{t.currentPrice}</th>
+                {!compact && <>
+                  <th className="w-[120px] px-4 py-3 text-right">{t.quantity}</th>
+                  <th className="w-[140px] px-4 py-3 text-right">{t.averageCost}</th>
+                </>}
               </>
             )}
             {!compact && <th className="w-[110px] px-4 py-3 text-right"></th>}
@@ -5187,6 +4932,11 @@ function HoldingsTable({
                 <CurrentPriceValue holding={holding} unavailableLabel={t.priceUnavailable} />
               </td>
             );
+            const averageCostCell = (
+              <td className="whitespace-nowrap px-4 py-4 text-right text-ink" key="average-cost">
+                <AverageCostValue editLabel={t.averageCost} holding={holding} unknownLabel={t.costUnknown} />
+              </td>
+            );
             const netGainCell = (
               <td
                 className={clsx("whitespace-nowrap px-4 py-4 text-right", !holding.gainKnown ? "text-titanium" : holding.gainUsd >= 0 ? "text-mint" : "text-rose")}
@@ -5195,7 +4945,7 @@ function HoldingsTable({
                 {!holding.gainKnown ? <UnknownCostLabel label="N/A" /> : (
                   <div className="flex items-start justify-end gap-1">
                     <span>
-                      <span className="block">{money.fmtUsd(holding.gainUsd)}</span>
+                      <span className={clsx("block", !compact && "text-base font-semibold")}>{money.fmtUsd(holding.gainUsd)}</span>
                       <span className="block text-xs">{formatPercent(holding.gainPercent)}</span>
                     </span>
                     {holding.gainEstimated && (
@@ -5228,13 +4978,13 @@ function HoldingsTable({
                   </div>
                 </div>
               </td>
-              <td className="px-4 py-4">
+              {(cashOnly || compact) && <td className="px-4 py-4">
                 {cashOnly ? <span className="text-ink">{holding.cost_currency}</span> : (
                   <span className="inline-flex whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-titanium">
                     {t[holding.asset_type]}
                   </span>
                 )}
-              </td>
+              </td>}
               {cashOnly ? (
                 <>
                   <td className="whitespace-nowrap px-4 py-4 text-right text-ink">{money.fmtAmountFull(holding.quantity, holding.cost_currency)}</td>
@@ -5242,18 +4992,13 @@ function HoldingsTable({
                 </>
               ) : (
                 <>
-                  <td className="whitespace-nowrap px-4 py-4 text-right text-ink">
-                    <AverageCostValue
-                      editLabel={t.averageCost}
-                      holding={holding}
-                      unknownLabel={t.costUnknown}
-                    />
-                  </td>
-                  {compact ? (
-                    <>{netGainCell}{currentPriceCell}</>
-                  ) : (
-                    <>{currentPriceCell}{netGainCell}</>
-                  )}
+                  {compact && averageCostCell}
+                  {netGainCell}
+                  {currentPriceCell}
+                  {!compact && <>
+                    <td className="whitespace-nowrap px-4 py-4 text-right text-ink">{formatHoldingQuantity(holding.quantity, holding.asset_type, locale)}</td>
+                    {averageCostCell}
+                  </>}
                 </>
               )}
               {!compact && <td className="px-4 py-4 text-right">
@@ -6257,33 +6002,6 @@ function UnknownCostLabel({ label }: { label: string }) {
   );
 }
 
-function formatHoldingQuantity(quantity: number, assetType: AssetType, locale: Locale) {
-  if (assetType === "tw_stock") {
-    return `${formatQuantityNumber(quantity, 4)} ${locale === "zh" ? "張" : quantity === 1 ? "lot" : "lots"}`;
-  }
-  if (assetType === "us_stock") {
-    return `${formatQuantityNumber(quantity, 8)} ${locale === "zh" ? "股" : quantity === 1 ? "share" : "shares"}`;
-  }
-  if (assetType === "cash") {
-    return formatQuantityNumber(quantity, 2);
-  }
-  return formatQuantityNumber(quantity, 8);
-}
-
-function formatTaiwanShares(lots: number, locale: Locale) {
-  const shares = lots * 1000;
-  return locale === "zh"
-    ? `約 ${formatQuantityNumber(shares, 0)} 股`
-    : `Approx. ${formatQuantityNumber(shares, 0)} shares`;
-}
-
-function formatQuantityNumber(value: number, maximumFractionDigits: number) {
-  return value.toLocaleString("en-US", {
-    maximumFractionDigits,
-    minimumFractionDigits: 0,
-  });
-}
-
 function AllocationRow({ holding }: { holding: EnrichedHolding }) {
   return (
     <div>
@@ -6298,15 +6016,15 @@ function AllocationRow({ holding }: { holding: EnrichedHolding }) {
   );
 }
 
-const savedNoticeCopy: Record<Locale, Record<"income" | "expense" | "updated" | "deleted", string>> = {
-  en: { income: "Income added", expense: "Expense added", updated: "Record updated", deleted: "Record deleted" },
-  es: { income: "Ingreso añadido", expense: "Gasto añadido", updated: "Registro actualizado", deleted: "Registro eliminado" },
-  ja: { income: "収入を追加しました", expense: "支出を追加しました", updated: "記録を更新しました", deleted: "記録を削除しました" },
-  ko: { income: "수입이 추가되었습니다", expense: "지출이 추가되었습니다", updated: "기록이 수정되었습니다", deleted: "기록이 삭제되었습니다" },
-  zh: { income: "收入已新增", expense: "支出已新增", updated: "紀錄已更新", deleted: "紀錄已刪除" },
+const savedNoticeCopy: Record<Locale, Record<"holding" | "income" | "expense" | "updated" | "deleted", string>> = {
+  en: { holding: "Holding saved", income: "Income added", expense: "Expense added", updated: "Record updated", deleted: "Record deleted" },
+  es: { holding: "Posición guardada", income: "Ingreso añadido", expense: "Gasto añadido", updated: "Registro actualizado", deleted: "Registro eliminado" },
+  ja: { holding: "保有銘柄を保存しました", income: "収入を追加しました", expense: "支出を追加しました", updated: "記録を更新しました", deleted: "記録を削除しました" },
+  ko: { holding: "보유 종목을 저장했어요", income: "수입이 추가되었습니다", expense: "지출이 추가되었습니다", updated: "기록이 수정되었습니다", deleted: "기록이 삭제되었습니다" },
+  zh: { holding: "持倉已儲存", income: "收入已新增", expense: "支出已新增", updated: "紀錄已更新", deleted: "紀錄已刪除" },
 };
 
-function savedNotice(locale: Locale, kind: "income" | "expense" | "updated" | "deleted") {
+function savedNotice(locale: Locale, kind: keyof (typeof savedNoticeCopy)["en"]) {
   return savedNoticeCopy[locale][kind];
 }
 

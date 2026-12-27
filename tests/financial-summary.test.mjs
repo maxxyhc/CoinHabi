@@ -58,3 +58,13 @@ test('activity waits for matching loaded rows and month, groups destinations, th
  assert.equal(takeFlowActivity(rows, '2026-09').branch,'income');
  assert.equal(takeFlowActivity(rows, '2026-09'),null);
 });
+
+const {getMoneyLeft} = load('lib/financial-summary.ts');
+test('money left uses the month total budget when set, otherwise income',()=>{
+ const rows=[tx(100,'income','salary'),tx(30),tx(20,'expense','investment')];
+ const byIncome=getMoneyLeft(rows,[],'2026-09',fx);
+ assert.equal(byIncome.basis,'income');assert.equal(byIncome.spent,50);assert.equal(byIncome.left,50);
+ const budget={month:'2026-09-01',category:'total',amount:40,currency:'USD'};
+ const byBudget=getMoneyLeft(rows,[budget,{...budget,month:'2026-08-01'}],'2026-09',fx);
+ assert.equal(byBudget.basis,'budget');assert.equal(byBudget.left,-10);
+});

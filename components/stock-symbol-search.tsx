@@ -91,6 +91,7 @@ export function StockSymbolSearch({
           onChange(event.target.value);
           setOpen(true);
         }}
+        onBlur={() => setOpen(false)}
         onFocus={() => setOpen(true)}
       />
       {open && value.trim() && (

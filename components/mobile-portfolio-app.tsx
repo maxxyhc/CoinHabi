@@ -3,6 +3,7 @@
 import { CashflowFlow } from "./cashflow-flow";
 import { InvestmentCost } from "./investment-cost";
 import { financialCopy } from "./financial-summary-copy";
+import { getMoneyLeft } from "@/lib/financial-summary";
 
 import { useMemo, useRef, useState } from "react";
 import {
@@ -29,7 +30,8 @@ import clsx from "clsx";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import type { PieLabelRenderProps } from "recharts";
 import { BankMark } from "@/components/bank-mark";
-import { GainCalculationModeSelector } from "@/components/gain-calculation-mode-selector";
+import { HoldingFacts } from "@/components/holding-facts";
+import { HoldingForm } from "@/components/holding-form";
 import { GainCoverageWarning } from "@/components/gain-coverage-warning";
 import {
   InvestmentHistoryPanel,
@@ -39,13 +41,12 @@ import {
 } from "@/components/investment-ledger";
 import { HoldingBubbles } from "@/components/holding-bubbles";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { StockSymbolSearch } from "@/components/stock-symbol-search";
 import { WalletTracker } from "@/components/wallet-tracker";
 import { getDictionary, localeNames, localeOrder, tx } from "@/lib/i18n";
 import { MoneyProvider, useMoney } from "@/components/money-context";
 import { LedgerCurrencySelect } from "@/components/ledger-ui";
 import { ApplePayAutoLog } from "@/components/apple-pay-autolog";
-import { createLedgerMoney, createMoney, formatCurrencyBuckets, formatCurrentPrice, type MoneyFmt } from "@/lib/money";
+import { createLedgerMoney, createMoney, formatCurrencyBuckets, type MoneyFmt } from "@/lib/money";
 import { tapLight } from "@/lib/haptics";
 import { supportedCurrencies } from "@/lib/types";
 import {
@@ -88,6 +89,7 @@ type MobilePortfolioAppProps = {
   debts: Debt[];
   demo: boolean;
   editingHolding: boolean;
+  editingWalletHolding: EnrichedHolding | null;
   enriched: EnrichedHolding[];
   error: string;
   form: HoldingInput;
@@ -140,7 +142,8 @@ type MobilePortfolioAppProps = {
   onResetRecurring: () => void;
   onSaveCashflow: (event: React.FormEvent<HTMLFormElement>) => Promise<boolean>;
   onSaveDebt: (event: React.FormEvent<HTMLFormElement>) => void;
-  onSaveHolding: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSaveHolding: (event: React.FormEvent<HTMLFormElement>) => Promise<boolean>;
+  savingHolding: boolean;
   onSaveRecurring: (event: React.FormEvent<HTMLFormElement>) => void;
   onDeleteAccount: () => Promise<void>;
   onSignOut: () => void;
@@ -212,7 +215,7 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
   } = props;
   const money = useMemo<MoneyFmt>(() => createMoney(displayCurrency, fx), [displayCurrency, fx]);
   const ledgerMoney = useMemo<MoneyFmt>(() => createLedgerMoney(ledgerCurrency, fx), [ledgerCurrency, fx]);
-  const [tab, setTab] = useState<MobileTab>("home");
+  const [tab, setTab] = useState<MobileTab>("cashflow");
   const [holdingSheet, setHoldingSheet] = useState(false);
   const [cashflowSheet, setCashflowSheet] = useState(false);
   const [recurringSheet, setRecurringSheet] = useState(false);
@@ -329,6 +332,7 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
             }}
             onDeleteTransaction={props.onDeleteCashflow}
             assetValue={totals.totalValue}
+            budgets={props.budgets}
               cashValue={enriched.filter(h => h.asset_type === "cash").reduce((sum, h) => sum + h.valueUsd, 0)}
             debts={debts}
             demo={demo}
@@ -413,7 +417,12 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
           userId={userId}
           onClose={() => setHoldingSheet(false)}
           onHoldingsChanged={props.onHoldingsChanged}
-          onSave={props.onSaveHolding}
+          error={error}
+          saving={props.savingHolding}
+          walletHolding={props.editingWalletHolding}
+          onSave={async (event) => {
+            if (await props.onSaveHolding(event)) setHoldingSheet(false);
+          }}
           onUpdate={props.onUpdateHolding}
         />
       )}
@@ -834,7 +843,6 @@ function MobileHoldings({
 }) {
   const money = useMoney();
   const t = getDictionary(locale);
-  const [sort, setSort] = useState<"price" | "day" | "return">("price");
   const [view, setView] = useState<"bubbles" | "list">(() => {
     if (typeof window === "undefined" || cashOnly) return "list";
     return window.localStorage.getItem("holdingsView") === "list" ? "list" : "bubbles";
@@ -850,11 +858,8 @@ function MobileHoldings({
     window.localStorage.setItem("holdingsView", next);
   }
   const totalValue = holdings.reduce((sum, holding) => sum + holding.valueUsd, 0);
-  const sorters: Record<typeof sort, (a: EnrichedHolding, b: EnrichedHolding) => number> = {
-    price: (a, b) => (b.quote?.priceUsd ?? -1) - (a.quote?.priceUsd ?? -1),
-    day: (a, b) => b.dayChangeUsd - a.dayChangeUsd,
-    return: (a, b) => Number(b.gainKnown) - Number(a.gainKnown) || b.gainPercent - a.gainPercent,
-  };
+  const byProfit = (a: EnrichedHolding, b: EnrichedHolding) =>
+    Number(b.gainKnown) - Number(a.gainKnown) || b.gainUsd - a.gainUsd;
   const groupDefinitions: Array<{ label: string; type: AssetType }> = cashOnly
     ? [{ label: tx(locale, "Cash"), type: "cash" }]
     : [
@@ -866,16 +871,10 @@ function MobileHoldings({
   const groups = groupDefinitions
     .map((group) => ({
       ...group,
-      items: holdings.filter((holding) => holding.asset_type === group.type).sort(sorters[sort]),
+      items: holdings.filter((holding) => holding.asset_type === group.type).sort(byProfit),
       tone: assetTypeTone(group.type),
     }))
     .filter((group) => group.items.length > 0);
-  const sortOptions = [
-    { id: "price", label: t.currentPrice },
-    { id: "day", label: tx(locale, "Today") },
-    { id: "return", label: tx(locale, "Return") },
-  ] as const;
-
   return (
     <div className="space-y-4">
       <button
@@ -951,23 +950,6 @@ function MobileHoldings({
       )}
 
       {!showBubbles && (<>
-      {!cashOnly && <div className="grid grid-cols-3 gap-1 rounded-full border border-line bg-[var(--surface-muted)] p-1">
-        {sortOptions.map((option) => (
-          <button
-            aria-pressed={sort === option.id}
-            className={clsx(
-              "focus-ring min-h-9 rounded-full px-1.5 text-[11px] font-semibold transition",
-              sort === option.id ? "bg-[var(--surface-raised)] text-[var(--accent)] shadow-sm" : "text-titanium",
-            )}
-            key={option.id}
-            onClick={() => setSort(option.id)}
-            type="button"
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>}
-
       {groups.map((group) => {
         const subtotal = group.items.reduce((sum, holding) => sum + holding.valueUsd, 0);
         return (
@@ -984,7 +966,6 @@ function MobileHoldings({
             </div>
             <div className="space-y-3">
               {group.items.map((holding) => {
-                const dayPercent = holding.quote?.dayChangePercent;
                 const editable = !demo && !holding.id.startsWith("overview:");
                 return (
                   <article
@@ -1064,53 +1045,17 @@ function MobileHoldings({
                         </div>
                       )}
                     </div>
-                    <div className="mt-3 flex items-end justify-between gap-3">
-                      <div className="min-w-0">
-                        {!cashOnly && <p className="text-[10px] text-titanium">{t.currentPrice}</p>}
-                        <p className="mt-0.5 truncate text-lg font-semibold tracking-[-0.02em] text-ink">
-                          {cashOnly ? money.fmtAmountFull(holding.quantity, holding.cost_currency) : formatCurrentPrice(holding.quote, money) ?? t.priceUnavailable}
-                        </p>
-                      </div>
-                      {!cashOnly && (
-                        <div className="shrink-0 text-right">
-                          <div className="flex items-center justify-end gap-0.5">
-                            <p className={clsx("text-xs font-semibold", !holding.gainKnown ? "text-titanium" : holding.gainUsd >= 0 ? "text-mint" : "text-rose")}>
-                              {!holding.gainKnown ? "N/A" : formatPercent(holding.gainPercent)}
-                            </p>
-                            {holding.gainEstimated && (
-                              <GainCoverageWarning compact label={t.gainEstimateWarning} text={t.gainEstimateWarning} />
-                            )}
+                    <div className="mt-4">
+                      {cashOnly ? (
+                        <>
+                          <p className="truncate text-lg font-semibold tracking-[-0.02em] text-ink">{money.fmtAmountFull(holding.quantity, holding.cost_currency)}</p>
+                          <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-[var(--surface-muted)] p-3 text-xs">
+                            <AssetFact label={t.currency} value={holding.cost_currency} />
+                            <AssetFact label={t.convertedAmount} value={money.fmtUsd(holding.valueUsd)} />
                           </div>
-                          {typeof dayPercent === "number" && holding.asset_type !== "cash" && (
-                            <span
-                              className={clsx(
-                                "mt-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold",
-                                dayPercent >= 0 ? "bg-mint/10 text-mint" : "bg-rose/10 text-rose",
-                              )}
-                            >
-                              {dayPercent >= 0 ? <TrendingUp size={9} /> : <TrendingDown size={9} />}
-                              {formatPercent(dayPercent)} {tx(locale, "1D")}
-                            </span>
-                          )}
-                        </div>
-                      )}
+                        </>
+                      ) : <HoldingFacts holding={holding} locale={locale} />}
                     </div>
-                    {cashOnly ? (
-                      <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-[var(--surface-muted)] p-3 text-xs">
-                        <AssetFact label={t.currency} value={holding.cost_currency} />
-                        <AssetFact label={t.convertedAmount} value={money.fmtUsd(holding.valueUsd)} />
-                      </div>
-                    ) : (
-                      <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-[var(--surface-muted)] p-3 text-xs">
-                        <AssetFact label={tx(locale, "Quantity")} value={formatQuantity(holding.quantity)} />
-                        <AssetFact label={tx(locale, "Avg. cost")} value={holding.cost_known === false ? "N/A" : money.fmtAmount(holding.average_cost, holding.cost_currency)} />
-                        <AssetFact
-                          label={!holding.gainKnown ? t.gainLoss : holding.gainUsd > 0 ? t.profitAmount : holding.gainUsd < 0 ? t.lossAmount : t.gainLoss}
-                          tone={!holding.gainKnown || holding.gainUsd === 0 ? undefined : holding.gainUsd > 0 ? "positive" : "negative"}
-                          value={formatMobileGain(holding, money)}
-                        />
-                      </div>
-                    )}
                   </article>
                 );
               })}
@@ -1126,51 +1071,14 @@ function MobileHoldings({
 
       {selectedBubble && (() => {
         const holding = selectedBubble;
-        const dayPercent = holding.asset_type === "cash" ? undefined : holding.quote?.dayChangePercent;
         return (
           <MobileSheet onClose={() => setSelectedBubble(null)} title={holding.symbol}>
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <AssetMark assetType={holding.asset_type} name={holding.name} symbol={holding.symbol} />
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-ink">{holding.symbol}</p>
-                    <p className="mt-0.5 truncate text-xs text-titanium">{holding.name}</p>
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="text-[10px] text-titanium">{t.currentPrice}</p>
-                  <p className="font-semibold text-ink">{formatCurrentPrice(holding.quote, money) ?? t.priceUnavailable}</p>
-                  <div className="mt-0.5 flex items-center justify-end gap-0.5">
-                    <p className={clsx("text-xs", !holding.gainKnown ? "text-titanium" : holding.gainUsd >= 0 ? "text-mint" : "text-rose")}>
-                      {!holding.gainKnown ? "N/A" : formatPercent(holding.gainPercent)}
-                    </p>
-                    {holding.gainEstimated && (
-                      <GainCoverageWarning compact label={t.gainEstimateWarning} text={t.gainEstimateWarning} />
-                    )}
-                  </div>
-                  {typeof dayPercent === "number" && (
-                    <span
-                      className={clsx(
-                        "mt-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold",
-                        dayPercent >= 0 ? "bg-mint/10 text-mint" : "bg-rose/10 text-rose",
-                      )}
-                    >
-                      {dayPercent >= 0 ? <TrendingUp size={9} /> : <TrendingDown size={9} />}
-                      {formatPercent(dayPercent)} {tx(locale, "1D")}
-                    </span>
-                  )}
-                </div>
+              <div className="flex min-w-0 items-center gap-3">
+                <AssetMark assetType={holding.asset_type} name={holding.name} symbol={holding.symbol} />
+                <p className="min-w-0 truncate text-sm text-titanium">{holding.name}</p>
               </div>
-              <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[var(--surface-muted)] p-3 text-xs">
-                <AssetFact label={tx(locale, "Quantity")} value={formatQuantity(holding.quantity)} />
-                <AssetFact label={tx(locale, "Avg. cost")} value={holding.cost_known === false ? "N/A" : money.fmtAmount(holding.average_cost, holding.cost_currency)} />
-                <AssetFact
-                  label={!holding.gainKnown ? t.gainLoss : holding.gainUsd > 0 ? t.profitAmount : holding.gainUsd < 0 ? t.lossAmount : t.gainLoss}
-                  tone={!holding.gainKnown || holding.gainUsd === 0 ? undefined : holding.gainUsd > 0 ? "positive" : "negative"}
-                  value={formatMobileGain(holding, money)}
-                />
-              </div>
+              <HoldingFacts holding={holding} locale={locale} />
               {!demo && !holding.id.startsWith("overview:") && (
                 <div className={clsx("grid gap-2", holding.source_kind !== "wallet" && onSell ? "grid-cols-3" : "grid-cols-2")}>
                   {holding.source_kind !== "wallet" && onSell && (
@@ -1220,12 +1128,21 @@ function MobileHoldings({
   );
 }
 
+const moneyLeftCopy: Record<Locale, { left: string; over: string; income: string; budget: string; tapForHistory: string }> = {
+  en: { left: "Left to spend", over: "Overspent", income: "Of income", budget: "Of budget", tapForHistory: "View entries" },
+  es: { left: "Disponible este mes", over: "Exceso de gasto", income: "De ingresos", budget: "Del presupuesto", tapForHistory: "Ver registros" },
+  ja: { left: "今月使える残り", over: "使いすぎ", income: "収入", budget: "予算", tapForHistory: "明細を見る" },
+  ko: { left: "이번 달 남은 돈", over: "초과 지출", income: "수입", budget: "예산", tapForHistory: "내역 보기" },
+  zh: { left: "本月還能花", over: "本月超支", income: "收入", budget: "預算", tapForHistory: "查看明細" },
+};
+
 function MobileCashflow({
   ledgerCurrency,
   onLedgerCurrencyChange,
   onEditTransaction,
   onDeleteTransaction,
   assetValue,
+  budgets,
   cashValue,
   debts,
   demo,
@@ -1241,6 +1158,7 @@ function MobileCashflow({
   onEditRecurring,
 }: {
   assetValue: number;
+  budgets: MonthlyBudget[];
   cashValue: number;
   debts: Debt[];
   demo: boolean;
@@ -1278,7 +1196,8 @@ function MobileCashflow({
       const dateOrder = b.transaction_date.localeCompare(a.transaction_date);
       return dateOrder || b.created_at.localeCompare(a.created_at);
     });
-  const buckets = getTransactionBuckets(currentMonthTransactions);
+  const moneyLeft = getMoneyLeft(transactions, budgets, currentMonthKey, money.fx);
+  const leftCopy = moneyLeftCopy[locale];
   const [expenseHistoryOpen, setExpenseHistoryOpen] = useState(false);
   const sections = [
     { id: "flow", label: financialCopy(locale).tab },
@@ -1293,13 +1212,20 @@ function MobileCashflow({
         <LedgerCurrencySelect locale={locale} value={ledgerCurrency} onChange={onLedgerCurrencyChange} />
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <MobileMetric icon={<TrendingUp size={18} />} label={tx(locale, "Monthly income")} tone="positive" value={formatCurrencyBuckets(money, buckets.income)} />
         <MobileMetric
+          hint={leftCopy.tapForHistory}
           icon={<TrendingDown size={18} />}
           label={tx(locale, "Monthly expenses")}
           tone="negative"
-          value={formatCurrencyBuckets(money, buckets.expense)}
+          value={money.fmtUsd(moneyLeft.spent)}
           onClick={() => setExpenseHistoryOpen(true)}
+        />
+        <MobileMetric
+          hint={`${moneyLeft.basis === "budget" ? leftCopy.budget : leftCopy.income} ${money.fmtUsd(moneyLeft.available)}`}
+          icon={<CircleDollarSign size={18} />}
+          label={moneyLeft.left < 0 ? leftCopy.over : leftCopy.left}
+          tone={moneyLeft.left < 0 ? "negative" : "positive"}
+          value={money.fmtUsd(Math.abs(moneyLeft.left))}
         />
       </div>
 
@@ -1472,7 +1398,7 @@ function MobileCashflow({
                   year: "numeric",
                 })}
               </p>
-              <p className="mt-1 text-2xl font-semibold tracking-[-0.04em] text-rose">{formatCurrencyBuckets(money, buckets.expense)}</p>
+              <p className="mt-1 text-2xl font-semibold tracking-[-0.04em] text-rose">{money.fmtUsd(moneyLeft.spent)}</p>
             </div>
             <span className="rounded-full bg-[var(--surface-raised)] px-3 py-1.5 text-xs font-medium text-titanium">
               {zh ? `共 ${currentMonthExpenses.length} 筆` : `${currentMonthExpenses.length} records`}
@@ -2110,8 +2036,11 @@ function MobileHoldingSheet({
   cashOnly = false,
   editing,
   demo,
+  error,
   form,
   locale,
+  saving,
+  walletHolding,
   userId,
   onClose,
   onHoldingsChanged,
@@ -2121,8 +2050,11 @@ function MobileHoldingSheet({
   cashOnly?: boolean;
   editing: boolean;
   demo: boolean;
+  error: string;
   form: HoldingInput;
   locale: Locale;
+  saving: boolean;
+  walletHolding: EnrichedHolding | null;
   userId: string;
   onClose: () => void;
   onHoldingsChanged: () => Promise<void>;
@@ -2171,132 +2103,18 @@ function MobileHoldingSheet({
           onHoldingsChanged={onHoldingsChanged}
         />
       ) : (
-      <form className="space-y-4" onSubmit={onSave}>
-        {!cashOnly && <MobileField label={tx(locale, "Asset type")}>
-          <select className="input-control w-full px-3" value={form.asset_type === "crypto" ? "crypto" : "stock"} onChange={(event) => {
-            const assetType = event.target.value === "crypto" ? "crypto" : "stock";
-            onUpdate("asset_type", assetType);
-            onUpdate("symbol", "");
-            onUpdate("name", "");
-            onUpdate("market_data_id", null);
-            onUpdate("market_code", null);
-            onUpdate("exchange_code", null);
-            onUpdate("quote_currency", assetType === "crypto" ? "USD" : null);
-            onUpdate("lot_size", 1);
-            onUpdate("break_even_price", "");
-            onUpdate("gain_calculation_mode", "estimated");
-            onUpdate("average_cost", "");
-            onUpdate("cost_currency", "USD");
-          }}>
-            <option value="stock">{getDictionary(locale).stock}</option>
-            <option value="crypto">{tx(locale, "Crypto")}</option>
-          </select>
-        </MobileField>}
-        <div className="space-y-3">
-          {form.asset_type !== "cash" && <MobileField label={tx(locale, "Symbol")}>
-            {form.asset_type === "crypto" ? (
-              <input className="input-control w-full px-3 uppercase" placeholder="BTC" value={form.symbol} onChange={(event) => onUpdate("symbol", event.target.value)} required />
-            ) : (
-              <StockSymbolSearch
-                locale={locale}
-                value={form.symbol}
-                onChange={(value) => {
-                  onUpdate("symbol", value);
-                  onUpdate("market_data_id", null);
-                  onUpdate("market_code", null);
-                  onUpdate("exchange_code", null);
-                  onUpdate("quote_currency", null);
-                  onUpdate("lot_size", 1);
-                }}
-                onSelect={(result) => {
-                  onUpdate("asset_type", result.assetType);
-                  onUpdate("symbol", result.symbol);
-                  onUpdate("name", result.description);
-                  onUpdate("market_data_id", null);
-                  onUpdate("market_code", result.market);
-                  onUpdate("exchange_code", result.exchange);
-                  onUpdate("quote_currency", result.currency);
-                  onUpdate("lot_size", result.lotSize);
-                  onUpdate("cost_currency", result.currency);
-                }}
-              />
-            )}
-          </MobileField>}
-          <MobileField label={tx(locale, "Currency")}>
-            <select className="input-control w-full px-3" value={form.cost_currency} onChange={(event) => {
-              const currency = event.target.value as Currency;
-              onUpdate("cost_currency", currency);
-              if (form.asset_type === "cash") {
-                onUpdate("average_cost", "1");
-                onUpdate("gain_calculation_mode", "average_cost");
-                onUpdate("cost_known", true);
-              }
-            }}>
-              {supportedCurrencies.map((currency) => (
-                <option key={currency} value={currency}>{currency}</option>
-              ))}
-            </select>
-          </MobileField>
-        </div>
-        {(cashOnly || form.asset_type !== "cash") && <MobileField label={cashOnly ? tx(locale, "Bank name") : tx(locale, "Name")}>
-          <input className="input-control w-full px-3" required={cashOnly} value={form.name} onChange={(event) => onUpdate("name", event.target.value)} />
-        </MobileField>}
-        <div className="grid grid-cols-2 gap-3">
-          <MobileField label={form.asset_type === "tw_stock" ? (tx(locale, "Lots")) : form.asset_type === "cash" ? tx(locale, "Cash balance") : (tx(locale, "Quantity"))}>
-            <input className="input-control w-full px-3" inputMode="decimal" type="text" value={form.quantity} onChange={(event) => {
-              const next = cleanNumber(event.target.value);
-              if (next !== null) onUpdate("quantity", next);
-            }} />
-          </MobileField>
-          {form.asset_type !== "cash" && <MobileField label={tx(locale, "Average cost")}>
-            <input className="input-control w-full px-3" inputMode="decimal" type="text" value={form.average_cost} onChange={(event) => {
-              const next = cleanNumber(event.target.value);
-              if (next !== null) onUpdate("average_cost", next);
-            }} />
-          </MobileField>}
-        </div>
-        {form.asset_type !== "cash" && (
-          <>
-            <GainCalculationModeSelector
-              compact
-              locale={locale}
-              value={form.gain_calculation_mode}
-              onChange={(nextMode) => {
-                onUpdate("gain_calculation_mode", nextMode);
-                if (nextMode !== "break_even") onUpdate("break_even_price", "");
-              }}
-            />
-            {form.asset_type === "tw_stock" && (
-              <p className="rounded-2xl border border-amber/25 bg-amber/10 px-3.5 py-2.5 text-xs leading-5 text-titanium">
-                {getDictionary(locale).twStockBreakEvenSuggestion}
-              </p>
-            )}
-          </>
-        )}
-        {form.asset_type !== "cash" && form.gain_calculation_mode === "break_even" && (
-          <MobileField label={getDictionary(locale).breakEvenPrice}>
-            <input
-              className="input-control w-full px-3"
-              inputMode="decimal"
-              type="text"
-              value={form.break_even_price}
-              onChange={(event) => {
-                const next = cleanNumber(event.target.value);
-                if (next !== null) onUpdate("break_even_price", next);
-              }}
-            />
-            <span className="mt-1.5 block text-[11px] leading-4 text-titanium">{getDictionary(locale).breakEvenHelp}</span>
-          </MobileField>
-        )}
-        {form.asset_type !== "cash" && <label className="flex min-h-12 items-center gap-3 rounded-2xl border border-line bg-[var(--surface-muted)] px-4 text-sm text-ink">
-          <input checked={form.cost_known !== false} onChange={(event) => onUpdate("cost_known", event.target.checked)} type="checkbox" />
-          {tx(locale, "Cost basis known")}
-        </label>}
-        {form.asset_type === "cash" && <p className="text-xs leading-5 text-titanium">{tx(locale, "Cash balances use the selected currency and are converted using live FX rates.")}</p>}
-        <button className="primary-button min-h-12 w-full rounded-full font-semibold" type="submit">
-          {editing ? (tx(locale, "Save changes")) : (cashOnly ? tx(locale, "Add cash account") : tx(locale, "Add holding"))}
-        </button>
-      </form>
+        <HoldingForm
+          cashOnly={cashOnly}
+          editing={editing}
+          error={error}
+          form={form}
+          layout="sheet"
+          locale={locale}
+          saving={saving}
+          walletHolding={walletHolding}
+          onSave={onSave}
+          onUpdate={onUpdate}
+        />
       )}
     </MobileSheet>
   );
@@ -2642,6 +2460,7 @@ function MobileBottomNav({
 }
 
 function MobileMetric({
+  hint,
   icon,
   label,
   onClick,
@@ -2649,6 +2468,7 @@ function MobileMetric({
   value,
   warning,
 }: {
+  hint?: string;
   icon: React.ReactNode;
   label: string;
   onClick?: () => void;
@@ -2674,6 +2494,7 @@ function MobileMetric({
       </div>
       <p className="mt-3 truncate text-[11px] font-medium text-titanium">{label}</p>
       <p className={clsx("mt-0.5 truncate text-lg font-semibold tracking-[-0.035em]", tone === "positive" ? "text-mint" : tone === "negative" ? "text-rose" : "text-ink")}>{value}</p>
+      {hint && <p className="mt-1 truncate text-[11px] text-titanium">{hint}</p>}
     </>
   );
   const className = "min-w-0 rounded-[20px] border border-line bg-[var(--surface-raised)] p-4 text-left shadow-[var(--shadow-soft)]";
@@ -2790,13 +2611,6 @@ function buildAllocationSegments(holdings: EnrichedHolding[]) {
   return segments;
 }
 
-function formatMobileGain(holding: EnrichedHolding, money: MoneyFmt) {
-  if (!holding.gainKnown) return "N/A";
-
-  const formatted = money.fmtUsd(holding.gainUsd);
-  return holding.gainUsd > 0 ? `+${formatted}` : formatted;
-}
-
 function AssetFact({
   label,
   tone,
@@ -2899,10 +2713,6 @@ function getTransactionBuckets(transactions: CashflowTransaction[]) {
     result[transaction.transaction_type][transaction.currency] += transaction.amount;
   });
   return result;
-}
-
-function formatQuantity(value: number) {
-  return value.toLocaleString("en-US", { maximumFractionDigits: 8 });
 }
 
 type MobileScheduleGroup = {
