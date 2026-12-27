@@ -100,7 +100,6 @@ export function autoDetectMapping(headers: string[]): Mapping {
 export function inferAssetTypeFromSymbol(symbol: string): AssetType {
   const upper = symbol.trim().toUpperCase();
   if (/\.(TW|TWO)$/.test(upper)) return "tw_stock";
-  if (["USD", "TWD", "NTD", "CASH", "現金"].includes(upper)) return "cash";
   if (cryptoSymbolSet.has(upper)) return "crypto";
   if (/^\d{4,6}$/.test(upper)) return "tw_stock"; // Taiwan tickers are numeric codes
   return "us_stock";
@@ -112,7 +111,6 @@ export function parseAssetType(raw: string, symbol: string): AssetType {
   if (matches(["tw_stock", "twstock", "tw", "台股", "台灣股票", "上市", "上櫃"])) return "tw_stock";
   if (matches(["us_stock", "usstock", "us", "美股", "美國股票"])) return "us_stock";
   if (matches(["crypto", "加密", "加密貨幣", "虛擬貨幣", "coin", "cryptocurrency", "數位貨幣"])) return "crypto";
-  if (matches(["cash", "現金", "存款", "現金部位"])) return "cash";
   return inferAssetTypeFromSymbol(symbol);
 }
 
@@ -137,8 +135,15 @@ export function cellAt(row: unknown[], index: number | null): string {
   return value === null || value === undefined ? "" : String(value).trim();
 }
 
+/** Cash is not tracked. Without this, a "TWD" row would be imported as a stock ticker. */
+function isCashRow(rawType: string, symbol: string) {
+  return ["cash", "現金", "存款", "現金部位"].includes(normalizeHeader(rawType)) ||
+    ["USD", "TWD", "NTD", "CASH", "現金"].includes(symbol.trim().toUpperCase());
+}
+
 export function buildCandidates(dataRows: unknown[][], mapping: Mapping): Candidate[] {
   return dataRows
+    .filter((row) => !isCashRow(cellAt(row, mapping.asset_type), cellAt(row, mapping.symbol)))
     .map((row, rowIndex) => {
       const symbolRaw = cellAt(row, mapping.symbol);
       const typeRaw = cellAt(row, mapping.asset_type);

@@ -87,16 +87,14 @@ export function enrichHoldings(
     const units = getHoldingUnits(holding);
     const valueUsd = units * priceUsd;
     const gainCalculationMode = resolveGainCalculationMode(holding);
-    const breakEvenKnown = holding.asset_type !== "cash" &&
-      gainCalculationMode === "break_even" &&
+    const breakEvenKnown = gainCalculationMode === "break_even" &&
       holding.break_even_price !== null &&
       Number.isFinite(holding.break_even_price) &&
       holding.break_even_price > 0;
     const breakEvenUsd = breakEvenKnown
       ? currencyAmountToUsd(holding.break_even_price ?? 0, holding.cost_currency, fx)
       : 0;
-    const averageCostKnown = holding.asset_type !== "cash" &&
-      holding.cost_known !== false &&
+    const averageCostKnown = holding.cost_known !== false &&
       Number.isFinite(holding.average_cost) &&
       holding.average_cost >= 0;
     const averageCostUsd = averageCostKnown
@@ -142,17 +140,15 @@ export function enrichHoldings(
 
 export function getPortfolioTotals(holdings: EnrichedHolding[]) {
   const totalValue = holdings.reduce((sum, holding) => sum + holding.valueUsd, 0);
-  const investmentHoldings = holdings.filter((holding) => holding.asset_type !== "cash");
-  const gainCalculatedHoldings = investmentHoldings.filter((holding) => holding.gainKnown);
-  const confirmedGainHoldings = investmentHoldings.filter((holding) => holding.gainConfirmed);
+  const gainCalculatedHoldings = holdings.filter((holding) => holding.gainKnown);
+  const confirmedGainHoldings = holdings.filter((holding) => holding.gainConfirmed);
   const totalCost = gainCalculatedHoldings.reduce((sum, holding) => sum + holding.costBasisUsd, 0);
   const totalGain = gainCalculatedHoldings.reduce((sum, holding) => sum + holding.gainUsd, 0);
   const totalReturn = totalCost ? (totalGain / totalCost) * 100 : 0;
   const dayChange = holdings.reduce((sum, holding) => sum + holding.dayChangeUsd, 0);
   const dayChangePercent = totalValue ? (dayChange / totalValue) * 100 : 0;
-  const investmentValue = investmentHoldings.reduce((sum, holding) => sum + holding.valueUsd, 0);
   const gainCoverageValue = confirmedGainHoldings.reduce((sum, holding) => sum + holding.valueUsd, 0);
-  const gainInvestmentCount = investmentHoldings.length;
+  const gainInvestmentCount = holdings.length;
   const gainKnownCount = confirmedGainHoldings.length;
 
   return {
@@ -162,7 +158,7 @@ export function getPortfolioTotals(holdings: EnrichedHolding[]) {
     totalReturn,
     dayChange,
     dayChangePercent,
-    gainCoveragePercent: investmentValue ? (gainCoverageValue / investmentValue) * 100 : 0,
+    gainCoveragePercent: totalValue ? (gainCoverageValue / totalValue) * 100 : 0,
     gainCoverageValue,
     gainDataComplete: gainInvestmentCount > 0 && gainKnownCount === gainInvestmentCount,
     gainInvestmentCount,
@@ -174,11 +170,7 @@ export function getPortfolioTotals(holdings: EnrichedHolding[]) {
 export function aggregateHoldingsForOverview(holdings: EnrichedHolding[]) {
   const groups = holdings.reduce<Map<string, EnrichedHolding[]>>((acc, holding) => {
     const symbol = holding.symbol.toUpperCase();
-    // Cash is an account balance, not a tradable ticker. Two USD accounts must
-    // remain separate so each bank is visible throughout the app.
-    const key = holding.asset_type === "cash"
-      ? [holding.asset_type, holding.id].join(":")
-      : [holding.asset_type, symbol, holding.market_data_id ?? symbol].join(":");
+    const key = [holding.asset_type, symbol, holding.market_data_id ?? symbol].join(":");
     acc.set(key, [...(acc.get(key) ?? []), holding]);
     return acc;
   }, new Map());
@@ -255,8 +247,7 @@ export function getInvestmentPerformance(
   transactions: InvestmentTransaction[],
   fx: CurrencyFxInput,
 ): InvestmentPerformance {
-  const investmentHoldings = holdings.filter((holding) => holding.asset_type !== "cash");
-  const knownHoldings = investmentHoldings.filter((holding) => holding.gainKnown);
+  const knownHoldings = holdings.filter((holding) => holding.gainKnown);
   const sales = transactions.filter((transaction) => transaction.transaction_type === "sell");
   const knownSales = sales.filter(
     (transaction) => transaction.realized_gain !== null && transaction.cost_basis !== null,
@@ -275,7 +266,7 @@ export function getInvestmentPerformance(
   const trackedCostUsd = currentCostUsd + soldCostUsd;
   const cumulativeGainUsd = unrealizedGainUsd + realizedGainUsd;
   const dates = [
-    ...investmentHoldings.map((holding) => holding.created_at),
+    ...holdings.map((holding) => holding.created_at),
     ...transactions.map((transaction) => transaction.transaction_date),
   ].filter(Boolean).sort();
 
@@ -308,13 +299,6 @@ export function groupBy<T extends string>(
 }
 
 function fallbackPriceUsd(holding: Holding, fx: CurrencyFxInput) {
-  if (holding.asset_type === "cash") {
-    const symbol = holding.symbol.toUpperCase();
-    const cashCurrency = (supportedCurrencies as readonly string[]).includes(symbol)
-      ? symbol as Currency
-      : holding.cost_currency;
-    return currencyAmountToUsd(1, cashCurrency, fx);
-  }
   return currencyAmountToUsd(holding.average_cost, holding.cost_currency, fx);
 }
 

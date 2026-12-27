@@ -27,7 +27,6 @@ export function formatHoldingQuantity(quantity: number, assetType: AssetType, lo
   if (assetType === "us_stock") {
     return `${formatQuantityNumber(quantity, 8)} ${locale === "zh" ? "股" : quantity === 1 ? "share" : "shares"}`;
   }
-  if (assetType === "cash") return formatQuantityNumber(quantity, 2);
   return formatQuantityNumber(quantity, 8);
 }
 

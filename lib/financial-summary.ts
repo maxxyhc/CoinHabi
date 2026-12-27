@@ -4,7 +4,7 @@ import type { CashflowTransaction, Holding, MonthlyBudget } from "./types";
 
 /** Acquisition cost of current positions; break-even prices include different adjustments. */
 export function getInvestmentCost(holdings: Holding[], fx: CurrencyFxInput) {
-  const investments = holdings.filter(h => h.asset_type !== "cash" && h.quantity > 0);
+  const investments = holdings.filter(h => h.quantity > 0);
   const known = investments.filter(h => h.cost_known !== false && Number.isFinite(h.average_cost) && h.average_cost >= 0);
   return {
     total: known.reduce((sum, h) => sum + currencyAmountToUsd(getHoldingUnits(h) * h.average_cost, h.cost_currency, fx), 0),

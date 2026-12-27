@@ -28,7 +28,6 @@ import {
   Globe2,
   Languages,
   LayoutDashboard,
-  Landmark,
   ListChecks,
   LogOut,
   Maximize2,
@@ -72,7 +71,6 @@ import { WalletTracker } from "@/components/wallet-tracker";
 import { HoldingsImport } from "@/components/holdings-import";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { MobilePortfolioApp } from "@/components/mobile-portfolio-app";
-import { BankMark } from "@/components/bank-mark";
 import { HoldingBubbles } from "@/components/holding-bubbles";
 import { GainCoverageWarning } from "@/components/gain-coverage-warning";
 import { formatHoldingQuantity, formatTaiwanShares, HoldingFacts } from "@/components/holding-facts";
@@ -125,7 +123,7 @@ import { getDictionary, isLocale, localeNames, localeOrder, tx } from "@/lib/i18
 import { supportedCurrencies, totalBudgetCategory } from "@/lib/types";
 import type { AssetType, CashflowTransaction, CashflowTransactionInput, CashflowType, Currency, Debt, DebtInput, DebtType, EnrichedHolding, Holding, HoldingInput, InvestmentSaleInput, InvestmentTransaction, Locale, MarketResponse, MonthlyBudget, MonthlyBudgetInput, RecurringExpense, RecurringExpenseInput } from "@/lib/types";
 
-type Tab = "dashboard" | "holdings" | "quantities" | "bank" | "cashflow" | "financialHealth" | "charts" | "analysis" | "earnings" | "settings";
+type Tab = "dashboard" | "holdings" | "quantities" | "cashflow" | "financialHealth" | "charts" | "analysis" | "earnings" | "settings";
 
 
 const emptyForm: HoldingInput = {
@@ -144,18 +142,6 @@ const emptyForm: HoldingInput = {
   lot_size: 1,
   cost_known: true,
 };
-
-function createCashForm(currency: Currency): HoldingInput {
-  return {
-    ...emptyForm,
-    asset_type: "cash",
-    average_cost: "1",
-    gain_calculation_mode: "average_cost",
-    cost_currency: currency,
-    symbol: "",
-    cost_known: true,
-  };
-}
 
 const marketCacheKey = (userId: string) => `coinhabi.market.v1:${userId}`;
 
@@ -572,6 +558,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       supabase
         .from("holdings")
         .select("*")
+        // Cash accounts were retired; rows saved back then stay stored but unread.
+        .neq("asset_type", "cash")
         .order("asset_type", { ascending: true })
         .order("symbol", { ascending: true }),
       supabase
@@ -802,7 +790,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       lot_size: holding.lot_size ?? (holding.asset_type === "tw_stock" ? 1000 : 1),
       cost_known: holding.cost_known !== false,
     });
-    setActiveTab(holding.asset_type === "cash" ? "bank" : "holdings");
+    setActiveTab("holdings");
   }
 
   function startEditCashflow(transaction: CashflowTransaction) {
@@ -874,11 +862,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     setForm(emptyForm);
   }
 
-  function resetCashForm() {
-    setEditingId(null);
-    setForm(createCashForm(displayCurrency));
-  }
-
   function resetCashflowForm() {
     setEditingCashflowId(null);
     setCashflowForm({
@@ -942,10 +925,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     }
 
     const quantity = Number(form.quantity || 0);
-    const averageCost = form.asset_type === "cash" ? 1 : Number(form.average_cost || 0);
-    const gainCalculationMode = form.asset_type === "cash"
-      ? "average_cost"
-      : form.gain_calculation_mode;
+    const averageCost = Number(form.average_cost || 0);
+    const gainCalculationMode = form.gain_calculation_mode;
     const breakEvenInput = form.break_even_price.trim();
     const parsedBreakEvenPrice = gainCalculationMode !== "break_even" || breakEvenInput === ""
       ? null
@@ -964,7 +945,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     }
     // A new zero-quantity position is an empty row that later gets mistaken for
     // the real one and edited into a duplicate.
-    if (!editingId && form.asset_type !== "cash" && quantity <= 0) {
+    if (!editingId && quantity <= 0) {
       setError(tx(locale, "Quantity must be greater than zero."));
       return false;
     }
@@ -972,7 +953,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       editingId &&
       !editingWalletCost &&
       editingHolding &&
-      editingHolding.asset_type !== "cash" &&
       quantity < editingHolding.quantity
     ) {
       setError(getQuantityDecreaseHelp(locale));
@@ -1008,27 +988,22 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       return true;
     }
 
-    const isCash = form.asset_type === "cash";
-    if (isCash && !form.name.trim()) {
-      setError(tx(locale, "Enter a bank name."));
-      return false;
-    }
     const payload = {
       ...form,
       asset_type: resolveAssetType(form),
       user_id: userId,
-      symbol: isCash ? form.cost_currency : form.symbol.toUpperCase().trim(),
-      name: isCash ? form.name.trim() : (form.name.trim() || form.symbol.toUpperCase().trim()),
+      symbol: form.symbol.toUpperCase().trim(),
+      name: form.name.trim() || form.symbol.toUpperCase().trim(),
       quantity,
       average_cost: averageCost,
       break_even_price: breakEvenPrice,
       gain_calculation_mode: gainCalculationMode,
-      cost_known: isCash ? true : form.cost_known,
+      cost_known: form.cost_known,
     };
 
     // A manual top-up belongs to the existing position, not a second row. Wallet
     // assets remain separate because their on-chain cost basis is not reliable.
-    if (!editingId && !isCash) {
+    if (!editingId) {
       const { data: matches, error: findError } = await supabase
         .from("holdings")
         .select("id, quantity, average_cost, break_even_price, gain_calculation_mode, cost_known, name, market_data_id, market_code, exchange_code, quote_currency, lot_size")
@@ -1383,7 +1358,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       }),
     );
     if (!confirmed) return;
-    const { error: deleteError } = await supabase.from("holdings").delete().eq("user_id", userId);
+    const { error: deleteError } = await supabase.from("holdings").delete().eq("user_id", userId).neq("asset_type", "cash");
     if (deleteError) {
       setError(deleteError.message);
       return;
@@ -1570,7 +1545,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
         onPortfolioNameChange={changePortfolioName}
         onRefresh={() => refreshPrices()}
         onResetCashflow={resetCashflowForm}
-        onResetCashHolding={resetCashForm}
         onResetDebt={resetDebtForm}
         onResetHolding={resetForm}
         onResetRecurring={resetRecurringForm}
@@ -1615,9 +1589,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
                 <NavButton active={activeTab === "quantities"} icon={<ListChecks size={18} />} label={t.quantities} onClick={() => setActiveTab("quantities")} />
                 <NavButton active={activeTab === "analysis"} icon={<BarChart3 size={18} />} label={t.analysis} onClick={() => setActiveTab("analysis")} />
                 <NavButton active={activeTab === "earnings"} icon={<CalendarDays size={18} />} label={t.earnings} onClick={() => setActiveTab("earnings")} />
-              </NavSection>
-              <NavSection label={tx(locale, "Bank")}>
-                <NavButton active={activeTab === "bank"} icon={<Landmark size={18} />} label={tx(locale, "Cash")} onClick={() => { resetCashForm(); setActiveTab("bank"); }} />
               </NavSection>
               <NavSection label={tx(locale, "Cashflow")}>
                 <NavButton active={activeTab === "cashflow"} icon={<ReceiptText size={18} />} label={t.cashflow} onClick={() => setActiveTab("cashflow")} />
@@ -1697,31 +1668,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
             />
           )}
 
-          {activeTab === "bank" && (
-            <HoldingsView
-              cashOnly
-              demo={demo}
-              editingId={editingId}
-              editingWalletCost={false}
-              enriched={enriched}
-              form={form}
-              locale={locale}
-              t={t}
-              userId={userId}
-              onClearAll={clearAllHoldings}
-              onDelete={deleteHolding}
-              onEdit={startEdit}
-              onReset={resetCashForm}
-              error={error}
-              saving={savingHolding}
-              onSave={saveHolding}
-              onUpdateForm={updateForm}
-              onHoldingsChanged={loadHoldings}
-            />
-          )}
-
           {activeTab === "quantities" && (
-            <QuantitiesView enriched={aggregateHoldingsForOverview(enriched.filter((holding) => holding.asset_type !== "cash"))} locale={locale} t={t} />
+            <QuantitiesView enriched={aggregateHoldingsForOverview(enriched)} locale={locale} t={t} />
           )}
 
           {activeTab === "cashflow" && (
@@ -1731,7 +1679,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
               ledgerCurrency={ledgerCurrency}
               onLedgerCurrencyChange={changeLedgerCurrency}
               assetValue={totals.totalValue}
-              cashValue={enriched.filter(h => h.asset_type === "cash").reduce((sum, h) => sum + h.valueUsd, 0)}
               budgetEditingId={editingBudgetId}
               budgetForm={budgetForm}
               budgets={monthlyBudgets}
@@ -1847,7 +1794,7 @@ function Header({
   onDisplayCurrencyChange: (currency: Currency) => void;
   onLocaleChange: (locale: Locale) => void;
 }) {
-  const title = activeTab === "bank" ? tx(locale, "Cash") : t[activeTab];
+  const title = t[activeTab];
   return (
     <header className="glass-panel apple-card flex items-center justify-between gap-3 px-3.5 py-3 sm:flex-wrap sm:gap-4 sm:px-6 sm:py-4">
       <div className="min-w-0 flex-1">
@@ -1920,17 +1867,9 @@ function DashboardView({
   onEdit: (holding: Holding) => void;
 }) {
   const money = useMoney();
-  const overviewHoldings = useMemo(
+  const investmentHoldings = useMemo(
     () => sortDashboardHoldings(aggregateHoldingsForOverview(enriched)),
     [enriched],
-  );
-  const investmentHoldings = useMemo(
-    () => overviewHoldings.filter((holding) => holding.asset_type !== "cash"),
-    [overviewHoldings],
-  );
-  const cashHoldings = useMemo(
-    () => overviewHoldings.filter((holding) => holding.asset_type === "cash"),
-    [overviewHoldings],
   );
   const sourceMap = useMemo(() => buildSourceMap(enriched), [enriched]);
   const [chartKey, setChartKey] = useState("");
@@ -2039,24 +1978,6 @@ function DashboardView({
         </div>
       </div>
 
-      <section className="glass-panel apple-card p-5 sm:p-6">
-        <div className="mb-5">
-          <h3 className="text-xl font-semibold text-ink">{t.bankCash}</h3>
-          <p className="mt-1 text-sm text-titanium">{cashHoldings.length}</p>
-        </div>
-        <HoldingsTable
-          allowEdit={false}
-          cashOnly
-          compact
-          enriched={cashHoldings}
-          locale={locale}
-          sourceMap={sourceMap}
-          t={t}
-          onDelete={() => undefined}
-          onEdit={onEdit}
-        />
-      </section>
-
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <RankPanel title={t.leaders} holdings={leaders} t={t} />
         <RankPanel title={t.laggards} holdings={laggards} t={t} />
@@ -2078,7 +1999,7 @@ function DayMoversPanel({
 }) {
   const money = useMoney();
   const movers = [...holdings]
-    .filter((holding) => holding.asset_type !== "cash" && holding.quote && Math.abs(holding.dayChangeUsd) > 0.005)
+    .filter((holding) => holding.quote && Math.abs(holding.dayChangeUsd) > 0.005)
     .sort((a, b) => b.dayChangeUsd - a.dayChangeUsd)
     .slice(0, 8);
   const maxAbs = Math.max(...movers.map((holding) => Math.abs(holding.dayChangeUsd)), 1);
@@ -2332,7 +2253,7 @@ function FinancialHealthView({
     (expense) => expense.is_subscription && (expense.usage_status === "rarely_used" || expense.usage_status === "consider_canceling"),
   );
   const unknownCostCount = enriched.filter((holding) => holding.cost_known === false).length;
-  const missingPriceCount = enriched.filter((holding) => holding.asset_type !== "cash" && !holding.quote).length;
+  const missingPriceCount = enriched.filter((holding) => !holding.quote).length;
 
   const incomeUsd = currencyBucketsToUsd(monthlyOverview.income, twdToUsd);
   const fixedUsd = currencyBucketsToUsd(monthlyOverview.recurring, twdToUsd) + currencyBucketsToUsd(monthlyOverview.debtPayments, twdToUsd);
@@ -2693,7 +2614,6 @@ function CashflowView({
   ledgerCurrency,
   onLedgerCurrencyChange,
   assetValue,
-  cashValue,
   budgetEditingId,
   budgetForm,
   budgets,
@@ -2729,7 +2649,6 @@ function CashflowView({
   onUpdateRecurringForm,
 }: {
   assetValue: number;
-  cashValue: number;
   budgetEditingId: string | null;
   budgetForm: MonthlyBudgetInput;
   budgets: MonthlyBudget[];
@@ -2938,7 +2857,7 @@ function CashflowView({
         })}
       </div>
 
-      {cashflowMode === "flow" && <CashflowFlow transactions={transactions} debts={debts} assetValue={assetValue} cashValue={cashValue} locale={locale} />}
+      {cashflowMode === "flow" && <CashflowFlow transactions={transactions} debts={debts} assetValue={assetValue} locale={locale} />}
 
       {cashflowMode === "transactions" && (
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[440px_minmax(0,1fr)] 2xl:grid-cols-[470px_minmax(0,1fr)]">
@@ -3856,7 +3775,6 @@ function CashflowView({
 }
 
 function HoldingsView({
-  cashOnly = false,
   demo,
   editingId,
   editingWalletCost,
@@ -3877,7 +3795,6 @@ function HoldingsView({
   onUpdateForm,
   onHoldingsChanged,
 }: {
-  cashOnly?: boolean;
   demo: boolean;
   editingId: string | null;
   editingWalletCost: boolean;
@@ -3900,11 +3817,10 @@ function HoldingsView({
 }) {
   const [addMode, setAddMode] = useState<"form" | "import" | "wallet">("form");
   const [holdingsView, setHoldingsView] = useState<"bubbles" | "list">(() => {
-    if (typeof window === "undefined" || cashOnly) return "list";
+    if (typeof window === "undefined") return "list";
     return window.localStorage.getItem("holdingsView") === "list" ? "list" : "bubbles";
   });
   const [selectedBubble, setSelectedBubble] = useState<EnrichedHolding | null>(null);
-  const visibleHoldings = enriched.filter((holding) => cashOnly ? holding.asset_type === "cash" : holding.asset_type !== "cash");
 
   function selectHoldingsView(next: "bubbles" | "list") {
     setHoldingsView(next);
@@ -3921,7 +3837,7 @@ function HoldingsView({
 
   return (
     <div className="space-y-6">
-      {!cashOnly && !editingId && <div className="pill-panel inline-flex p-1">
+      {!editingId && <div className="pill-panel inline-flex p-1">
         {([
           { id: "form", label: tx(locale, "Manual") },
           { id: "import", label: tx(locale, "Import Excel") },
@@ -3938,19 +3854,18 @@ function HoldingsView({
           </button>
         ))}
       </div>}
-      {!cashOnly && addMode === "wallet" ? (
+      {addMode === "wallet" ? (
         <WalletTracker demo={demo} locale={locale} userId={userId} onHoldingsChanged={onHoldingsChanged} />
       ) : (
         <div className="space-y-5">
           <section className="glass-panel apple-card p-5">
             <h3 className="mb-6 text-xl font-semibold text-ink">
               {editingId
-                ? editingWalletCost ? tx(locale, "Edit cost") : cashOnly ? tx(locale, "Edit cash account") : t.editHolding
-                : cashOnly ? tx(locale, "Add cash account") : addMode === "import" ? tx(locale, "Import Excel") : tx(locale, "Add holding")}
+                ? editingWalletCost ? tx(locale, "Edit cost") : t.editHolding
+                : addMode === "import" ? tx(locale, "Import Excel") : tx(locale, "Add holding")}
             </h3>
-            {editingId || cashOnly || addMode === "form" ? (
+            {editingId || addMode === "form" ? (
               <HoldingForm
-                cashOnly={cashOnly}
                 editing={Boolean(editingId)}
                 error={error}
                 form={form}
@@ -3978,27 +3893,25 @@ function HoldingsView({
           <section className="glass-panel apple-card p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
-                <h3 className="text-xl font-semibold text-ink">{cashOnly ? tx(locale, "Cash accounts") : t.holdings}</h3>
-                {!cashOnly && (
-                  <div className="pill-panel inline-flex p-1">
-                    {([
-                      { id: "bubbles", label: tx(locale, "Bubbles") },
-                      { id: "list", label: tx(locale, "List") },
-                    ] as const).map((option) => (
-                      <button
-                        aria-pressed={holdingsView === option.id}
-                        className={clsx("focus-ring rounded-full px-4 py-1.5 text-sm", holdingsView === option.id ? "primary-button" : "text-titanium")}
-                        key={option.id}
-                        onClick={() => selectHoldingsView(option.id)}
-                        type="button"
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <h3 className="text-xl font-semibold text-ink">{t.holdings}</h3>
+                <div className="pill-panel inline-flex p-1">
+                  {([
+                    { id: "bubbles", label: tx(locale, "Bubbles") },
+                    { id: "list", label: tx(locale, "List") },
+                  ] as const).map((option) => (
+                    <button
+                      aria-pressed={holdingsView === option.id}
+                      className={clsx("focus-ring rounded-full px-4 py-1.5 text-sm", holdingsView === option.id ? "primary-button" : "text-titanium")}
+                      key={option.id}
+                      onClick={() => selectHoldingsView(option.id)}
+                      type="button"
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              {!cashOnly && visibleHoldings.length > 0 && (
+              {enriched.length > 0 && (
                 <button
                   className="focus-ring inline-flex items-center gap-2 rounded-full border border-rose/30 px-4 py-2 text-sm font-medium text-rose transition hover:bg-rose/10"
                   onClick={onClearAll}
@@ -4009,12 +3922,12 @@ function HoldingsView({
                 </button>
               )}
             </div>
-            {!cashOnly && holdingsView === "bubbles" ? (
+            {holdingsView === "bubbles" ? (
               <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] xl:items-start">
                 <div>
                   <div className="mx-auto max-w-[640px]">
                     <HoldingBubbles
-                      holdings={visibleHoldings}
+                      holdings={enriched}
                       locale={locale}
                       selectedId={selectedBubble?.id ?? null}
                       onSelect={(holding) => setSelectedBubble((current) => current?.id === holding.id ? null : holding)}
@@ -4025,7 +3938,7 @@ function HoldingsView({
                   </p>
                 </div>
                 {selectedBubble && (() => {
-                  const holding = visibleHoldings.find((item) => item.id === selectedBubble.id) ?? selectedBubble;
+                  const holding = enriched.find((item) => item.id === selectedBubble.id) ?? selectedBubble;
                   return (
                     <div className="subtle-panel apple-card-sm p-5">
                       <p className="truncate text-lg font-semibold text-ink">{holding.symbol}</p>
@@ -4072,8 +3985,7 @@ function HoldingsView({
               </div>
             ) : (
               <HoldingsTable
-                cashOnly={cashOnly}
-                enriched={visibleHoldings}
+                enriched={enriched}
                 locale={locale}
                 t={t}
                 onDelete={onDelete}
@@ -4082,7 +3994,7 @@ function HoldingsView({
               />
             )}
           </section>
-          {!cashOnly && investmentTransactions && (
+          {investmentTransactions && (
             <InvestmentHistoryPanel locale={locale} transactions={investmentTransactions} />
           )}
         </div>
@@ -4182,23 +4094,21 @@ function HoldingQuantitySummary({
     }, new Map());
 
     return [...groups.values()].sort((a, b) => {
-      const typeOrder = ["stock", "tw_stock", "us_stock", "crypto", "cash"];
+      const typeOrder = ["stock", "tw_stock", "us_stock", "crypto"];
       const typeDiff = typeOrder.indexOf(a.assetType) - typeOrder.indexOf(b.assetType);
       if (typeDiff !== 0) return typeDiff;
       return a.symbol.localeCompare(b.symbol);
     });
   }, [enriched]);
 
-  const typeOrder: AssetType[] = ["stock", "tw_stock", "us_stock", "crypto", "cash"];
+  const typeOrder: AssetType[] = ["stock", "tw_stock", "us_stock", "crypto"];
   const typeIcons: Record<AssetType, React.ReactNode> = {
-    cash: <CircleDollarSign aria-hidden="true" size={19} />,
     crypto: <WalletCards aria-hidden="true" size={19} />,
     stock: <LineChartIcon aria-hidden="true" size={19} />,
     tw_stock: <BarChart3 aria-hidden="true" size={19} />,
     us_stock: <LineChartIcon aria-hidden="true" size={19} />,
   };
   const typeTone: Record<AssetType, string> = {
-    cash: "text-titanium",
     crypto: "text-mint",
     stock: "text-blue",
     tw_stock: "text-amber",
@@ -4265,7 +4175,6 @@ function HoldingQuantitySummary({
                     item.assetType === "tw_stock" && "bg-amber",
                     item.assetType === "us_stock" && "bg-blue",
                     item.assetType === "crypto" && "bg-mint",
-                    item.assetType === "cash" && "bg-titanium",
                   )}
                 />
                 <div className="flex items-start justify-between gap-3">
@@ -4328,23 +4237,18 @@ function AnalysisView({
     0,
   );
   const effectiveHoldings = concentrationIndex ? 1 / concentrationIndex : 0;
-  const investmentHoldings = portfolioHoldings.filter((holding) => holding.asset_type !== "cash");
-  const investmentValue = investmentHoldings.reduce((sum, holding) => sum + holding.valueUsd, 0);
-  const knownCostValue = investmentHoldings
+  const knownCostValue = portfolioHoldings
     .filter((holding) => holding.gainConfirmed)
     .reduce((sum, holding) => sum + holding.valueUsd, 0);
   const pricedValue = portfolioHoldings
-    .filter((holding) => holding.asset_type === "cash" || Boolean(holding.quote))
+    .filter((holding) => Boolean(holding.quote))
     .reduce((sum, holding) => sum + holding.valueUsd, 0);
-  const costCoverage = investmentValue ? (knownCostValue / investmentValue) * 100 : 0;
+  const costCoverage = totalValue ? (knownCostValue / totalValue) * 100 : 0;
   const priceCoverage = totalValue ? (pricedValue / totalValue) * 100 : 0;
   const cryptoWeight = portfolioHoldings
     .filter((holding) => holding.asset_type === "crypto")
     .reduce((sum, holding) => sum + holding.allocationPercent, 0);
-  const cashWeight = portfolioHoldings
-    .filter((holding) => holding.asset_type === "cash")
-    .reduce((sum, holding) => sum + holding.allocationPercent, 0);
-  const knownCostHoldings = investmentHoldings.filter(
+  const knownCostHoldings = portfolioHoldings.filter(
     (holding) => holding.gainConfirmed && holding.costBasisUsd > 0,
   );
   const gainContributors = [...knownCostHoldings]
@@ -4361,17 +4265,17 @@ function AnalysisView({
     {
       name: tx(locale, "Broad risk-off"),
       detail: tx(locale, "Stocks -10%, crypto -20%"),
-      shocks: { cash: 0, crypto: -0.2, stock: -0.1, tw_stock: -0.1, us_stock: -0.1 } satisfies Record<AssetType, number>,
+      shocks: { crypto: -0.2, stock: -0.1, tw_stock: -0.1, us_stock: -0.1 } satisfies Record<AssetType, number>,
     },
     {
       name: tx(locale, "Equity correction"),
       detail: tx(locale, "US and Taiwan stocks fall 15%"),
-      shocks: { cash: 0, crypto: 0, stock: -0.15, tw_stock: -0.15, us_stock: -0.15 } satisfies Record<AssetType, number>,
+      shocks: { crypto: 0, stock: -0.15, tw_stock: -0.15, us_stock: -0.15 } satisfies Record<AssetType, number>,
     },
     {
       name: tx(locale, "Crypto drawdown"),
       detail: tx(locale, "Crypto assets fall 30%"),
-      shocks: { cash: 0, crypto: -0.3, stock: 0, tw_stock: 0, us_stock: 0 } satisfies Record<AssetType, number>,
+      shocks: { crypto: -0.3, stock: 0, tw_stock: 0, us_stock: 0 } satisfies Record<AssetType, number>,
     },
   ].map((scenario) => {
     const impact = portfolioHoldings.reduce(
@@ -4459,7 +4363,7 @@ function AnalysisView({
             value={`${costCoverage.toFixed(1)}%`}
           />
           <AnalysisMetric
-            detail={zh ? `現金配置 ${cashWeight.toFixed(1)}%` : `Cash allocation ${cashWeight.toFixed(1)}%`}
+            detail={`${t.holdings} ${portfolioHoldings.length}`}
             label={tx(locale, "Top-three weight")}
             tone={topThreeWeight > 65 ? "warning" : "positive"}
             value={`${topThreeWeight.toFixed(1)}%`}
@@ -4866,7 +4770,6 @@ function SettingsView({
 
 function HoldingsTable({
   allowEdit = true,
-  cashOnly = false,
   compact = false,
   enriched,
   locale,
@@ -4877,7 +4780,6 @@ function HoldingsTable({
   onSell,
 }: {
   allowEdit?: boolean;
-  cashOnly?: boolean;
   compact?: boolean;
   enriched: EnrichedHolding[];
   locale: Locale;
@@ -4891,23 +4793,16 @@ function HoldingsTable({
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   if (!enriched.length) {
-    const emptyLabel = cashOnly ? t.noCashAccounts : t.noInvestmentHoldings;
-    return <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">{emptyLabel}</div>;
+    return <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">{t.noInvestmentHoldings}</div>;
   }
 
   return (
     <div className="overflow-x-auto rounded-[18px] border border-line">
-      <table className={clsx("w-full border-collapse text-left text-sm", cashOnly ? (compact ? "min-w-[680px]" : "min-w-[760px]") : compact ? "min-w-[810px]" : "min-w-[930px]")}>
+      <table className={clsx("w-full border-collapse text-left text-sm", compact ? "min-w-[810px]" : "min-w-[930px]")}>
         <thead className="bg-white/5 text-xs uppercase tracking-[0.08em] text-titanium">
           <tr>
-            <th className="w-[230px] px-4 py-3">{cashOnly ? t.bank : t.symbol}</th>
-            {(cashOnly || compact) && <th className="w-[120px] px-4 py-3">{cashOnly ? t.currency : t.type}</th>}
-            {cashOnly ? (
-              <>
-                <th className="w-[160px] px-4 py-3 text-right">{t.originalBalance}</th>
-                <th className="w-[150px] px-4 py-3 text-right">{t.convertedAmount}</th>
-              </>
-            ) : (
+            <th className="w-[230px] px-4 py-3">{t.symbol}</th>
+            {compact && <th className="w-[120px] px-4 py-3">{t.type}</th>}
               <>
                 {compact && <th className="w-[140px] px-4 py-3 text-right">{t.averageCost}</th>}
                 <th className="w-[145px] px-4 py-3 text-right">{t.netGain}</th>
@@ -4917,7 +4812,6 @@ function HoldingsTable({
                   <th className="w-[140px] px-4 py-3 text-right">{t.averageCost}</th>
                 </>}
               </>
-            )}
             {!compact && <th className="w-[110px] px-4 py-3 text-right"></th>}
           </tr>
         </thead>
@@ -4971,26 +4865,17 @@ function HoldingsTable({
                       <ChevronDown className={clsx("transition", isExpanded && "rotate-180")} size={15} />
                     </button>
                   )}
-                  {cashOnly && <BankMark fallback={holding.symbol} name={`${holding.name} ${holding.symbol}`} />}
                   <div className="text-left">
-                    <span className="block font-semibold text-ink">{cashOnly ? holding.name : holding.symbol}</span>
-                    <span className="block text-xs text-titanium">{cashOnly ? holding.symbol : holding.name}</span>
+                    <span className="block font-semibold text-ink">{holding.symbol}</span>
+                    <span className="block text-xs text-titanium">{holding.name}</span>
                   </div>
                 </div>
               </td>
-              {(cashOnly || compact) && <td className="px-4 py-4">
-                {cashOnly ? <span className="text-ink">{holding.cost_currency}</span> : (
-                  <span className="inline-flex whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-titanium">
-                    {t[holding.asset_type]}
-                  </span>
-                )}
+              {compact && <td className="px-4 py-4">
+                <span className="inline-flex whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-titanium">
+                  {t[holding.asset_type]}
+                </span>
               </td>}
-              {cashOnly ? (
-                <>
-                  <td className="whitespace-nowrap px-4 py-4 text-right text-ink">{money.fmtAmountFull(holding.quantity, holding.cost_currency)}</td>
-                  <td className="whitespace-nowrap px-4 py-4 text-right text-ink">{money.fmtUsd(holding.valueUsd)}</td>
-                </>
-              ) : (
                 <>
                   {compact && averageCostCell}
                   {netGainCell}
@@ -5000,10 +4885,9 @@ function HoldingsTable({
                     {averageCostCell}
                   </>}
                 </>
-              )}
               {!compact && <td className="px-4 py-4 text-right">
                 <div className="ml-auto inline-flex overflow-hidden rounded-xl border border-line bg-[var(--surface-muted)] shadow-sm">
-                    {onSell && !cashOnly && holding.source_kind !== "wallet" && (
+                    {onSell && holding.source_kind !== "wallet" && (
                       <button
                         aria-label={`${getRecordSaleLabel(locale)} ${holding.symbol}`}
                         className="focus-ring grid h-9 w-9 place-items-center text-rose transition hover:bg-rose/10"
@@ -5016,8 +4900,8 @@ function HoldingsTable({
                     )}
                     {allowEdit && (
                       <button
-                        aria-label={`${tx(locale, "Edit")} ${cashOnly ? holding.name : holding.symbol}`}
-                        className={clsx("focus-ring grid h-9 w-9 place-items-center text-titanium transition hover:bg-white/10 hover:text-ink", onSell && !cashOnly && holding.source_kind !== "wallet" && "border-l border-line")}
+                        aria-label={`${tx(locale, "Edit")} ${holding.symbol}`}
+                        className={clsx("focus-ring grid h-9 w-9 place-items-center text-titanium transition hover:bg-white/10 hover:text-ink", onSell && holding.source_kind !== "wallet" && "border-l border-line")}
                         onClick={() => onEdit(holding)}
                         title={tx(locale, "Edit")}
                         type="button"
@@ -5042,7 +4926,7 @@ function HoldingsTable({
             </tr>
             {hasSources && isExpanded && (
               <tr className="border-t border-line bg-white/5">
-                <td colSpan={cashOnly ? (compact ? 4 : 5) : (compact ? 5 : 6)} className="px-4 py-4">
+                <td colSpan={compact ? 5 : 6} className="px-4 py-4">
                   <SourceBreakdown sources={sources} t={t} />
                 </td>
               </tr>
@@ -5422,10 +5306,6 @@ function CurrentPriceValue({
   unavailableLabel: string;
 }) {
   const money = useMoney();
-
-  if (holding.asset_type === "cash") {
-    return <span className="text-titanium">—</span>;
-  }
 
   const price = formatCurrentPrice(holding.quote, money);
   return price ?? <UnknownCostLabel label={unavailableLabel} />;
@@ -5960,10 +5840,6 @@ function daysUntil(dateValue: string) {
 }
 
 function holdingSourceKey(holding: EnrichedHolding) {
-  if (holding.asset_type === "cash") {
-    return [holding.asset_type, holding.id].join(":");
-  }
-
   const symbol = holding.symbol.toUpperCase();
   return [holding.asset_type, symbol, holding.market_data_id ?? symbol].join(":");
 }
@@ -5974,7 +5850,6 @@ function sortDashboardHoldings(holdings: EnrichedHolding[]) {
     us_stock: 1,
     tw_stock: 2,
     crypto: 3,
-    cash: 4,
   };
 
   return holdings

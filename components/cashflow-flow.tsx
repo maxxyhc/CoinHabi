@@ -31,11 +31,11 @@ const streamStyles: Record<string, { color: string; icon: LucideIcon }> = {
 };
 
 const copy = {
-  en: { left: "Left over", rest: "Everything else", replay: "Replay", empty: "Log income or an expense and it will start flowing here.", hint: "Tap a stream to see its entries", cash: "Cash" },
-  es: { left: "Sobrante", rest: "Todo lo demás", replay: "Repetir", empty: "Registra un ingreso o gasto y empezará a fluir aquí.", hint: "Toca un flujo para ver sus registros", cash: "Efectivo" },
-  ja: { left: "残り", rest: "その他まとめ", replay: "もう一度再生", empty: "収入や支出を記録すると、ここにお金が流れ始めます。", hint: "流れをタップすると明細が見られます", cash: "現金" },
-  ko: { left: "남은 돈", rest: "나머지 전체", replay: "다시 재생", empty: "수입이나 지출을 기록하면 여기에서 흐르기 시작해요.", hint: "흐름을 누르면 내역을 볼 수 있어요", cash: "현금" },
-  zh: { left: "留下來的", rest: "其他支出合計", replay: "重播", empty: "記下第一筆收入或支出，錢就會開始在這裡流動。", hint: "點一條水流，看看裡面有哪些帳", cash: "現金" },
+  en: { left: "Left over", rest: "Everything else", replay: "Replay", empty: "Log income or an expense and it will start flowing here.", hint: "Tap a stream to see its entries" },
+  es: { left: "Sobrante", rest: "Todo lo demás", replay: "Repetir", empty: "Registra un ingreso o gasto y empezará a fluir aquí.", hint: "Toca un flujo para ver sus registros" },
+  ja: { left: "残り", rest: "その他まとめ", replay: "もう一度再生", empty: "収入や支出を記録すると、ここにお金が流れ始めます。", hint: "流れをタップすると明細が見られます" },
+  ko: { left: "남은 돈", rest: "나머지 전체", replay: "다시 재생", empty: "수입이나 지출을 기록하면 여기에서 흐르기 시작해요.", hint: "흐름을 누르면 내역을 볼 수 있어요" },
+  zh: { left: "留下來的", rest: "其他支出合計", replay: "重播", empty: "記下第一筆收入或支出，錢就會開始在這裡流動。", hint: "點一條水流，看看裡面有哪些帳" },
 } satisfies Record<Locale, Record<string, string>>;
 
 const MAX_CATEGORIES = 5;
@@ -95,7 +95,7 @@ function useEasedValues(target: Record<string, number>, reduced: boolean, replay
   return values;
 }
 
-export function CashflowFlow({ transactions, debts, assetValue, cashValue, locale }: { transactions: CashflowTransaction[]; debts: Debt[]; assetValue: number; cashValue: number; locale: Locale }) {
+export function CashflowFlow({ transactions, debts, assetValue, locale }: { transactions: CashflowTransaction[]; debts: Debt[]; assetValue: number; locale: Locale }) {
   const money = useMoney();
   const c = financialCopy(locale);
   const text = copy[locale];
@@ -355,10 +355,9 @@ export function CashflowFlow({ transactions, debts, assetValue, cashValue, local
 
       <section className="glass-panel apple-card p-4 sm:p-6">
         <h3 className="text-lg font-semibold text-ink">{c.balances}</h3>
-        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
+        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
           {[
             { label: c.assets, value: assetValue },
-            { label: text.cash, value: cashValue },
             { label: c.debt, value: debt },
             { label: c.worth, value: assetValue - debt },
           ].map((item) => (

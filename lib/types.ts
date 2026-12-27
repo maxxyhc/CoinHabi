@@ -1,4 +1,4 @@
-export type AssetType = "crypto" | "stock" | "us_stock" | "tw_stock" | "cash";
+export type AssetType = "crypto" | "stock" | "us_stock" | "tw_stock";
 export type GainCalculationMode = "average_cost" | "break_even" | "estimated";
 export type Locale = "en" | "zh" | "ja" | "ko" | "es";
 export const supportedCurrencies = [
@@ -76,7 +76,7 @@ export type InvestmentTransaction = {
   id: string;
   user_id: string;
   holding_id: string | null;
-  asset_type: Exclude<AssetType, "cash">;
+  asset_type: AssetType;
   symbol: string;
   name: string;
   transaction_type: InvestmentTransactionType;

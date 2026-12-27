@@ -15,9 +15,8 @@ function yahooSymbol(holding: Holding) {
 
 export async function POST(request: Request) {
   const { holdings = [] } = (await request.json()) as { holdings?: Holding[] };
-  const investments = holdings.filter((holding) => holding.asset_type !== "cash");
 
-  const symbols = [...new Set([...investments.map(yahooSymbol), ...Object.values(BENCHMARKS)])];
+  const symbols = [...new Set([...holdings.map(yahooSymbol), ...Object.values(BENCHMARKS)])];
   const histories = new Map(await Promise.all(symbols.map(async (symbol) => [symbol, await fetchDailyCloses(symbol)] as const)));
 
   const currencies = [...new Set([...histories.values()].flatMap((history) => history && history.currency !== "USD" ? [history.currency] : []))];
@@ -25,7 +24,7 @@ export async function POST(request: Request) {
   const usdRates = Object.fromEntries(await Promise.all(currencies.map(async (currency) => [currency, await fetchDailyCloses(`${currency}=X`)] as const)));
 
   const result = runBacktest(
-    investments.map((holding) => ({
+    holdings.map((holding) => ({
       symbol: holding.symbol.toUpperCase(),
       units: getHoldingUnits(holding),
       history: histories.get(yahooSymbol(holding)) ?? null,

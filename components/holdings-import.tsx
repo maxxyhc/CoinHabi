@@ -320,7 +320,6 @@ export function HoldingsImport({
                             <option value="us_stock">{tx(locale, "US stock")}</option>
                             <option value="tw_stock">{tx(locale, "TW stock")}</option>
                             <option value="crypto">{tx(locale, "Crypto")}</option>
-                            <option value="cash">{tx(locale, "Cash")}</option>
                           </select>
                         </td>
                         <td className="px-2 py-2">
