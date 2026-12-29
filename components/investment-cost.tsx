@@ -10,7 +10,7 @@ export function InvestmentCost({ holdings, locale }: { holdings: Holding[]; loca
   const cost = getInvestmentCost(holdings, money.fx);
   const c = financialCopy(locale);
   return <div className="mt-3 text-xs leading-5 text-titanium">
-    <div className="flex flex-wrap items-center gap-x-2"><span>{c.cost}</span><strong className="font-semibold text-ink">{cost.count && !cost.known ? c.costNone : money.fmtUsd(cost.total)}</strong><InfoTip text={c.costHelp} /></div>
+    <div className="flex flex-wrap items-center gap-x-2"><span>{c.cost}</span><strong className="font-semibold text-ink">{cost.count && !cost.known ? c.costNone : money.fmtUsd(cost.total)}</strong><InfoTip align="left" text={c.costHelp} /></div>
     {cost.missing > 0 && <p>{c.partial} ({cost.missing}/{cost.count})</p>}
   </div>;
 }

@@ -434,3 +434,76 @@ input[type="checkbox"] {
   .coin-loader__shadow, .coin-loader__dots span { animation: none; opacity: 1; }
 }
 @keyframes coin-loader-spin { to { transform: rotateY(360deg); } }
+
+/* Home wallet: holdings are cards tucked into a leather pocket. */
+.card-wallet {
+  /* Leather is dark in both themes, so text and tooltips inside it use their own tokens. */
+  --ink: 255 247 224; --titanium: 240 224 184; --panel: 56 41 12; --line: 122 96 44;
+  --mint: 134 239 172; --mint-text: 134 239 172; --rose: 254 180 180;
+  position: relative; padding: 16px; border-radius: 30px; color: #fff7e0;
+  background: linear-gradient(160deg, #7b5d23, #4b3711 60%, #38290c);
+  box-shadow: 0 18px 38px rgb(60 42 8 / .3), inset 0 1px 0 rgb(255 255 255 / .25);
+}
+.card-wallet::before {
+  content: ""; position: absolute; inset: 7px; border-radius: 24px; pointer-events: none;
+  border: 1.5px dashed rgb(240 215 140 / .42);
+}
+.card-wallet__stack { position: relative; overflow: hidden; border-radius: 18px; transition: height 420ms cubic-bezier(.22, 1, .36, 1); }
+.card-wallet__card {
+  position: absolute; inset: 0 0 auto; display: flex; width: 100%; flex-direction: column; overflow: hidden;
+  padding: 13px 16px 16px; border-radius: 18px; color: #fff; text-align: left;
+  box-shadow: 0 -4px 14px rgb(0 0 0 / .24), inset 0 1px 0 rgb(255 255 255 / .34);
+  transition: transform 420ms cubic-bezier(.22, 1, .36, 1);
+}
+.card-wallet__card.focus-ring:focus-visible { box-shadow: inset 0 0 0 3px var(--gold-light); }
+.card-wallet__pocket {
+  position: relative; z-index: 1; display: flex; width: calc(100% + 8px); min-height: 60px; margin-inline: -4px;
+  align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 10px; border-radius: 18px 18px 22px 22px;
+  background: linear-gradient(170deg, #8a6a2a, #5a4315);
+  box-shadow: 0 -8px 20px rgb(0 0 0 / .3), inset 0 1px 0 rgb(255 255 255 / .28);
+}
+.card-wallet__pocket::before {
+  content: ""; position: absolute; inset: 7px 10px auto; border-top: 1.5px dashed rgb(240 215 140 / .5);
+}
+
+/* Holdings wheel: coins on a rim, the one at the top is selected. */
+.holding-wheel { position: relative; height: 246px; margin-inline: -16px; overflow: hidden; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.holding-wheel::before {
+  content: ""; position: absolute; left: 50%; top: 78px; width: 340px; height: 340px; margin-left: -170px;
+  border: 2px dashed var(--accent); border-radius: 50%; opacity: .45;
+}
+.holding-wheel__coin {
+  position: absolute; left: 50%; top: 248px; width: 64px; height: 64px; margin: -32px; border-radius: 50%; color: #fff; font-weight: 600;
+  box-shadow: 0 6px 14px rgb(15 23 42 / .24), inset 0 1px 0 rgb(255 255 255 / .4);
+  transition: transform 450ms cubic-bezier(.22, 1, .36, 1), opacity 450ms;
+}
+.holding-wheel.is-dragging { cursor: grabbing; }
+.holding-wheel.is-dragging .holding-wheel__coin { transition: none; }
+.holding-wheel__coin[aria-pressed="true"] { z-index: 1; box-shadow: 0 0 0 4px var(--surface-raised), 0 0 0 6px var(--accent), 0 8px 18px rgb(15 23 42 / .28); }
+.holding-wheel__coin:focus-visible { outline: 3px solid rgb(var(--ink)); outline-offset: 7px; }
+@media (prefers-reduced-motion: reduce) { .holding-wheel__coin { transition: none; } }
+
+/* Month receipt: paper feeding out from under the ledger calendar. */
+.month-receipt {
+  --paper: #fffdf6;
+  margin: -20px 14px 0; color: #2b2618;
+  filter: drop-shadow(0 8px 12px rgb(15 23 42 / .13));
+}
+:root[data-theme="dark"] .month-receipt { --paper: #e6e0d0; }
+.month-receipt__paper {
+  padding: 36px 16px 12px;
+  background: linear-gradient(rgb(43 38 24 / .16), transparent 30px), var(--paper);
+}
+.month-receipt__edge {
+  height: 8px; margin-top: -1px; background: var(--paper);
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 16px 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 16px 100%;
+}
+.month-receipt__muted { color: #6d654f; }
+.month-receipt__rule { margin: 10px 0; border-top: 2px dashed #b9b097; }
+/* Seven and a half rows: the cut-off row shows there is more to scroll. */
+.month-receipt__list { position: relative; max-height: 330px; overflow-y: auto; outline: none; scrollbar-color: #b9b097 transparent; scrollbar-width: thin; }
+.month-receipt__list:focus-visible { box-shadow: 0 0 0 2px var(--gold-base); }
+.month-receipt__income { color: #166534; }
+.month-receipt__row.is-selected { background: #f3e2b0; box-shadow: 0 0 0 4px #f3e2b0; }
+.month-receipt__row { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 8px; padding-right: 6px; text-align: left; font-size: 14px; }
