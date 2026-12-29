@@ -95,7 +95,8 @@ function useEasedValues(target: Record<string, number>, reduced: boolean, replay
   return values;
 }
 
-export function CashflowFlow({ transactions, debts, assetValue, locale }: { transactions: CashflowTransaction[]; debts: Debt[]; assetValue: number; locale: Locale }) {
+/** Pass assetValue (and debts) to show the balances card under the river. */
+export function CashflowFlow({ transactions, debts = [], assetValue, locale }: { transactions: CashflowTransaction[]; debts?: Debt[]; assetValue?: number; locale: Locale }) {
   const money = useMoney();
   const c = financialCopy(locale);
   const text = copy[locale];
@@ -218,7 +219,6 @@ export function CashflowFlow({ transactions, debts, assetValue, locale }: { tran
   const selectedRows = monthRows
     .filter((row) => selected === "income" ? row.transaction_type === "income" : row.transaction_type === "expense" && selectedStream?.categories.includes(row.category))
     .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date) || b.created_at.localeCompare(a.created_at));
-  const debt = debts.filter((item) => item.is_active).reduce((sum, item) => sum + currencyAmountToUsd(item.remaining_principal, item.currency, money.fx), 0);
 
   return (
     <div className="space-y-5">
@@ -353,22 +353,32 @@ export function CashflowFlow({ transactions, debts, assetValue, locale }: { tran
         )}
       </section>
 
-      <section className="glass-panel apple-card p-4 sm:p-6">
-        <h3 className="text-lg font-semibold text-ink">{c.balances}</h3>
-        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
-          {[
-            { label: c.assets, value: assetValue },
-            { label: c.debt, value: debt },
-            { label: c.worth, value: assetValue - debt },
-          ].map((item) => (
-            <div key={item.label}>
-              <dt className="text-sm text-titanium">{item.label}</dt>
-              <dd className="mt-1 break-words text-xl font-semibold text-ink">{money.fmtUsd(item.value)}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-4 text-xs leading-6 text-titanium">{c.balanceNote}</p>
-      </section>
+      {assetValue !== undefined && <CurrentBalances assetValue={assetValue} debts={debts} locale={locale} note={c.balanceNote} />}
     </div>
+  );
+}
+
+export function CurrentBalances({ assetValue, debts, locale, note }: { assetValue: number; debts: Debt[]; locale: Locale; note?: string }) {
+  const money = useMoney();
+  const c = financialCopy(locale);
+  const debt = debts.filter((item) => item.is_active).reduce((sum, item) => sum + currencyAmountToUsd(item.remaining_principal, item.currency, money.fx), 0);
+
+  return (
+    <section className="glass-panel apple-card p-4 sm:p-6">
+      <h3 className="text-lg font-semibold text-ink">{c.balances}</h3>
+      <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
+        {[
+          { label: c.assets, value: assetValue },
+          { label: c.debt, value: debt },
+          { label: c.worth, value: assetValue - debt },
+        ].map((item) => (
+          <div key={item.label}>
+            <dt className="text-sm text-titanium">{item.label}</dt>
+            <dd className="mt-1 break-words text-xl font-semibold text-ink">{money.fmtUsd(item.value)}</dd>
+          </div>
+        ))}
+      </dl>
+      {note && <p className="mt-4 text-xs leading-6 text-titanium">{note}</p>}
+    </section>
   );
 }

@@ -36,6 +36,19 @@ export function createDemoData() {
     { id: "demo-t-5", user_id: "demo-user", transaction_type: "income", amount: 350, currency: "USD", category: "side_income", description: "Freelance project", transaction_date: date(18), payment_method: "Transfer", notes: null, created_at: isoNow, updated_at: isoNow },
   ];
 
+  transactions.push(...([
+    [3, 24, "food", "Dinner with friends"],
+    [9, 6.5, "food", "Coffee"],
+    [13, 42, "food", "Groceries"],
+    [15, 9, "transport", "Metro card"],
+    [17, 28, "entertainment", "Movie night"],
+    [20, 65, "shopping", "Winter scarf"],
+    [23, 12, "food", "Breakfast"],
+    [26, 37, "food", "Groceries"],
+  ] as const).map(([day, amount, category, description], index): CashflowTransaction => ({
+    id: `demo-t-${index + 6}`, user_id: "demo-user", transaction_type: "expense", amount, currency: "USD", category, description, transaction_date: date(day), payment_method: "Credit card", notes: null, created_at: isoNow, updated_at: isoNow,
+  })));
+
   const investmentTransactions: InvestmentTransaction[] = [
     { id: "demo-it-3", user_id: "demo-user", holding_id: "demo-h-1", asset_type: "us_stock", symbol: "AAPL", name: "Apple Inc.", transaction_type: "sell", quantity: 2, price_per_unit: 190, fees: 1, currency: "USD", cost_basis: 344, proceeds: 379, realized_gain: 35, transaction_date: saleDate.toISOString().slice(0, 10), notes: "Partial profit taking", created_at: saleDate.toISOString() },
     { id: "demo-it-2", user_id: "demo-user", holding_id: "demo-h-2", asset_type: "tw_stock", symbol: "2330.TW", name: "Taiwan Semiconductor", transaction_type: "opening", quantity: 2, price_per_unit: 880, fees: 0, currency: "TWD", cost_basis: 1760000, proceeds: null, realized_gain: null, transaction_date: trackingStart.toISOString().slice(0, 10), notes: null, created_at: trackingStart.toISOString() },

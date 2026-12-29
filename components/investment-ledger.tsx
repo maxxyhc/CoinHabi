@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, History, TrendingDown, TrendingUp, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, History, TrendingDown, TrendingUp, X } from "lucide-react";
 import clsx from "clsx";
 import { InfoTip } from "@/components/info-tip";
 import { useMoney } from "@/components/money-context";
@@ -228,61 +228,79 @@ export function InvestmentPerformancePanel({
   );
 }
 
-export function InvestmentHistoryPanel({
-  compact = false,
-  locale,
-  transactions,
-}: {
-  compact?: boolean;
-  locale: Locale;
-  transactions: InvestmentTransaction[];
-}) {
+export function InvestmentTransactionRows({ locale, transactions }: { locale: Locale; transactions: InvestmentTransaction[] }) {
   const money = useMoney();
   const c = copy[locale];
 
   return (
-    <section className={clsx("border border-line bg-[var(--surface-raised)] shadow-[var(--shadow-soft)]", compact ? "rounded-[24px] p-4" : "glass-panel apple-card p-5 sm:p-6")}>
-      <div className="flex items-center gap-2">
+    <div className="divide-y divide-line">
+      {transactions.map((transaction) => {
+        const selling = transaction.transaction_type === "sell";
+        const typeLabel = selling ? c.sell : transaction.transaction_type === "buy" ? c.buy : c.opening;
+        const amount = selling ? transaction.proceeds : transaction.cost_basis;
+        return (
+          <article className="flex items-center justify-between gap-3 py-3" key={transaction.id}>
+            <div className="flex min-w-0 items-center gap-3">
+              <span className={clsx("grid h-9 w-9 shrink-0 place-items-center rounded-full", selling ? "bg-rose/10 text-rose" : "bg-mint/10 text-mint")}>
+                {selling ? <ArrowUpFromLine size={15} /> : <ArrowDownToLine size={15} />}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-ink">{transaction.symbol} · {typeLabel}</p>
+                <p className="mt-0.5 truncate text-[10px] text-titanium">
+                  {formatLedgerDate(transaction.transaction_date, locale)} · {formatTransactionQuantity(transaction)}
+                </p>
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="text-sm font-semibold text-ink">{amount === null ? "N/A" : money.fmtAmountFull(amount, transaction.currency)}</p>
+              {selling && (
+                <p className={clsx("mt-0.5 text-[10px] font-semibold", transaction.realized_gain === null ? "text-titanium" : transaction.realized_gain >= 0 ? "text-mint" : "text-rose")}>
+                  {c.realized} {transaction.realized_gain === null ? "N/A" : money.fmtAmountFull(transaction.realized_gain, transaction.currency)}
+                </p>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+export function InvestmentHistoryPanel({
+  collapsed = false,
+  compact = false,
+  locale,
+  transactions,
+}: {
+  /** Starts folded, for pages that already show the trades of the selected holding. */
+  collapsed?: boolean;
+  compact?: boolean;
+  locale: Locale;
+  transactions: InvestmentTransaction[];
+}) {
+  const c = copy[locale];
+
+  // Only a folded panel can be opened and closed; elsewhere it stays a plain section.
+  const Panel = collapsed ? "details" : "section";
+  const Header = collapsed ? "summary" : "div";
+
+  return (
+    <Panel className={clsx("border border-line bg-[var(--surface-raised)] shadow-[var(--shadow-soft)]", compact ? "rounded-[24px] p-4" : "glass-panel apple-card p-5 sm:p-6")}>
+      <Header className={clsx("flex items-center gap-2", collapsed && "focus-ring min-h-9 cursor-pointer list-none rounded-xl [&::-webkit-details-marker]:hidden")}>
         <History className="text-[var(--accent)]" size={18} />
         <h2 className={clsx("font-semibold text-ink", compact ? "text-[15px]" : "text-xl")}>{c.history}</h2>
-      </div>
+        {collapsed && <ChevronDown className="ml-auto text-titanium" size={18} />}
+      </Header>
       {!transactions.length ? (
         <p className="mt-4 rounded-2xl bg-[var(--surface-muted)] p-4 text-sm leading-6 text-titanium">{c.historyEmpty}</p>
       ) : (
         // Each row is 61px (36px icon + 24px padding + 1px divider): show ten,
         // scroll the rest instead of hiding older trades.
-        <div className={clsx("mt-3 divide-y divide-line", transactions.length > 10 && "max-h-[610px] overflow-y-auto overscroll-contain pr-1")}>
-          {transactions.map((transaction) => {
-            const selling = transaction.transaction_type === "sell";
-            const typeLabel = selling ? c.sell : transaction.transaction_type === "buy" ? c.buy : c.opening;
-            const amount = selling ? transaction.proceeds : transaction.cost_basis;
-            return (
-              <article className="flex items-center justify-between gap-3 py-3" key={transaction.id}>
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className={clsx("grid h-9 w-9 shrink-0 place-items-center rounded-full", selling ? "bg-rose/10 text-rose" : "bg-mint/10 text-mint")}>
-                    {selling ? <ArrowUpFromLine size={15} /> : <ArrowDownToLine size={15} />}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-ink">{transaction.symbol} · {typeLabel}</p>
-                    <p className="mt-0.5 truncate text-[10px] text-titanium">
-                      {formatLedgerDate(transaction.transaction_date, locale)} · {formatTransactionQuantity(transaction)}
-                    </p>
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="text-sm font-semibold text-ink">{amount === null ? "N/A" : money.fmtAmountFull(amount, transaction.currency)}</p>
-                  {selling && (
-                    <p className={clsx("mt-0.5 text-[10px] font-semibold", transaction.realized_gain === null ? "text-titanium" : transaction.realized_gain >= 0 ? "text-mint" : "text-rose")}>
-                      {c.realized} {transaction.realized_gain === null ? "N/A" : money.fmtAmountFull(transaction.realized_gain, transaction.currency)}
-                    </p>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+        <div className={clsx("mt-3", transactions.length > 10 && "max-h-[610px] overflow-y-auto overscroll-contain pr-1")}>
+          <InvestmentTransactionRows locale={locale} transactions={transactions} />
         </div>
       )}
-    </section>
+    </Panel>
   );
 }
 

@@ -1,8 +1,9 @@
 "use client";
 
-import { CashflowFlow } from "./cashflow-flow";
-import { InvestmentCost } from "./investment-cost";
-import { financialCopy } from "./financial-summary-copy";
+import { CardWallet } from "./card-wallet";
+import { CashflowFlow, CurrentBalances } from "./cashflow-flow";
+import { MonthReceipt } from "./month-receipt";
+import { TodayMovers, UpcomingPayments, type UpcomingPayment } from "./home-summary";
 import { getMoneyLeft } from "@/lib/financial-summary";
 
 import { useMemo, useRef, useState } from "react";
@@ -16,7 +17,6 @@ import {
   Languages,
   LogOut,
   Pencil,
-  MoreHorizontal,
   Plus,
   ReceiptText,
   RefreshCw,
@@ -28,8 +28,6 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
-import type { PieLabelRenderProps } from "recharts";
-import { HoldingFacts } from "@/components/holding-facts";
 import { HoldingForm } from "@/components/holding-form";
 import { GainCoverageWarning } from "@/components/gain-coverage-warning";
 import {
@@ -38,21 +36,20 @@ import {
   InvestmentSaleModal,
   getRecordSaleLabel,
 } from "@/components/investment-ledger";
-import { HoldingBubbles } from "@/components/holding-bubbles";
+import { HoldingWheel } from "@/components/holding-wheel";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { WalletTracker } from "@/components/wallet-tracker";
 import { getDictionary, localeNames, localeOrder, tx } from "@/lib/i18n";
 import { MoneyProvider, useMoney } from "@/components/money-context";
 import { LedgerCurrencySelect } from "@/components/ledger-ui";
 import { ApplePayAutoLog } from "@/components/apple-pay-autolog";
-import { createLedgerMoney, createMoney, formatCurrencyBuckets, type MoneyFmt } from "@/lib/money";
+import { createLedgerMoney, createMoney, type MoneyFmt } from "@/lib/money";
 import { tapLight } from "@/lib/haptics";
 import { supportedCurrencies } from "@/lib/types";
 import {
   aggregateHoldingsForOverview,
   currencyAmountToUsd,
   currencySymbols,
-  emptyCurrencyBuckets,
   usdToCurrency,
   formatPercent,
   getPortfolioTotals,
@@ -225,10 +222,6 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
     [enriched],
   );
   const totals = useMemo(() => getPortfolioTotals(enriched), [enriched]);
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const monthTransactions = transactions.filter(
-    (transaction) => transaction.transaction_date.slice(0, 7) === currentMonth,
-  );
 
   function selectTab(next: MobileTab) {
     tapLight();
@@ -267,9 +260,11 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
             costHoldings={enriched}
             investmentPerformance={investmentPerformance}
             locale={locale}
-            monthTransactions={monthTransactions}
+            debts={debts}
             overview={overview}
+            recurringExpenses={recurringExpenses}
             totals={totals}
+            transactions={transactions}
             onAddCashflow={() => {
               props.onResetCashflow();
               setCashflowSheet(true);
@@ -279,6 +274,7 @@ export function MobilePortfolioApp(props: MobilePortfolioAppProps) {
               setHoldingSheet(true);
             }}
             onOpenHoldings={() => selectTab("holdings")}
+            onOpenLedger={() => selectTab("cashflow")}
           />
         )}
 
@@ -551,121 +547,41 @@ function MobileHeader({
 
 function MobileHome({
   costHoldings,
+  debts,
   investmentPerformance,
   locale,
-  monthTransactions,
   overview,
+  recurringExpenses,
   totals,
+  transactions,
   onAddCashflow,
   onAddHolding,
   onOpenHoldings,
+  onOpenLedger,
 }: {
   costHoldings: EnrichedHolding[];
+  debts: Debt[];
   investmentPerformance: InvestmentPerformance;
   locale: Locale;
-  monthTransactions: CashflowTransaction[];
   overview: EnrichedHolding[];
+  recurringExpenses: RecurringExpense[];
   totals: ReturnType<typeof getPortfolioTotals>;
+  transactions: CashflowTransaction[];
   onAddCashflow: () => void;
   onAddHolding: () => void;
   onOpenHoldings: () => void;
+  onOpenLedger: () => void;
 }) {
-  const money = useMoney();
-  const monthly = getTransactionBuckets(monthTransactions);
-  const topHoldings = [...overview]
-    .sort((a, b) => b.valueUsd - a.valueUsd)
-    .slice(0, 4);
-  const allocationSegments = buildAllocationSegments(overview);
-  const dayPositive = totals.dayChange >= 0;
-  const gainWarning = getDictionary(locale).gainCoverageWarning
-    .replace("{known}", String(totals.gainKnownCount))
-    .replace("{total}", String(totals.gainInvestmentCount));
-  const showGainWarning = totals.gainInvestmentCount > 0 && !totals.gainDataComplete;
-
   return (
     <div className="space-y-4">
-      <section className="relative overflow-hidden rounded-[26px] border border-line bg-[var(--surface-raised)] p-5 shadow-[var(--shadow-soft)]">
-        <div className="pointer-events-none absolute -right-14 -top-20 h-52 w-52 rounded-full bg-[var(--accent)] opacity-[0.16] blur-3xl" />
-        <div className="pointer-events-none absolute -left-16 -bottom-20 h-40 w-40 rounded-full bg-[var(--accent)] opacity-[0.07] blur-3xl" />
-        <div className="relative">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-titanium">
-              {tx(locale, "Total portfolio")}
-            </p>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-              <CircleDollarSign size={16} />
-            </span>
-          </div>
-          <p className="mt-2 text-[2.5rem] font-semibold leading-none tracking-[-0.045em] text-ink">
-            {money.fmtUsd(totals.totalValue)}
-          </p>
-          <InvestmentCost holdings={costHoldings} locale={locale} />
-          <div className="mt-3.5 flex items-center gap-2">
-            <span
-              className={clsx(
-                "flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold",
-                dayPositive ? "bg-mint/10 text-mint" : "bg-rose/10 text-rose",
-              )}
-            >
-              {dayPositive ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-              {money.fmtUsd(totals.dayChange)} · {formatPercent(totals.dayChangePercent)}
-            </span>
-            <span className="text-[11px] text-titanium">{tx(locale, "today")}</span>
-          </div>
-          {allocationSegments.length > 0 && (
-            <>
-              <div className="mt-5 flex h-1.5 gap-0.5 overflow-hidden rounded-full">
-                {allocationSegments.map((segment) => (
-                  <span
-                    className="h-full rounded-full"
-                    key={segment.id}
-                    style={{ backgroundColor: segment.color, width: `${segment.percent}%` }}
-                  />
-                ))}
-              </div>
-              <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1">
-                {allocationSegments.map((segment) => (
-                  <span className="flex items-center gap-1.5 text-[10px] text-titanium" key={segment.id}>
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: segment.color }} />
-                    {segment.label} {segment.percent.toFixed(0)}%
-                  </span>
-                ))}
-              </div>
-            </>
-          )}
-          <button
-            className="focus-ring mt-4 flex w-full items-center justify-between border-t border-line pt-3.5 text-xs font-semibold text-[var(--accent)]"
-            onClick={onOpenHoldings}
-            type="button"
-          >
-            <span className="font-medium text-titanium">
-              {overview.length} {tx(locale, "assets")}
-            </span>
-            <span className="flex items-center gap-0.5">
-              {tx(locale, "View holdings")}
-              <ChevronRight size={14} />
-            </span>
-          </button>
-        </div>
-      </section>
-
-      <div className="grid grid-cols-2 gap-3">
-        <MobileMetric
-          icon={totals.hasGainData && totals.totalGain < 0 ? <TrendingDown size={15} /> : <TrendingUp size={15} />}
-          label={tx(locale, "Unrealized P/L")}
-          tone={totals.hasGainData ? (totals.totalGain >= 0 ? "positive" : "negative") : undefined}
-          value={totals.hasGainData ? money.fmtUsd(totals.totalGain) : "N/A"}
-          warning={showGainWarning ? gainWarning : undefined}
-        />
-        <MobileMetric
-          icon={<ReceiptText size={15} />}
-          label={tx(locale, "Monthly spending")}
-          tone="negative"
-          value={formatCurrencyBuckets(money, monthly.expense)}
-        />
-      </div>
-
-      <InvestmentPerformancePanel compact locale={locale} performance={investmentPerformance} />
+      <CardWallet
+        costHoldings={costHoldings}
+        holdings={overview}
+        locale={locale}
+        totals={totals}
+        onAddHolding={onAddHolding}
+        onOpenHoldings={onOpenHoldings}
+      />
 
       <div className="grid grid-cols-2 gap-3">
         <QuickAction
@@ -680,119 +596,28 @@ function MobileHome({
         />
       </div>
 
-      <section className="rounded-[24px] border border-line bg-[var(--surface-raised)] px-4 py-4 shadow-[var(--shadow-soft)]">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[15px] font-semibold text-ink">{tx(locale, "Top assets")}</h2>
-          <button
-            className="focus-ring flex items-center gap-0.5 text-xs font-semibold text-[var(--accent)]"
-            onClick={onOpenHoldings}
-            type="button"
-          >
-            {tx(locale, "All")}
-            <ChevronRight size={13} />
-          </button>
-        </div>
-        <div className="mt-1.5 divide-y divide-line">
-          {topHoldings.map((holding) => (
-            <MobileAssetRow holding={holding} key={holding.id} locale={locale} />
-          ))}
-        </div>
-      </section>
-
-      <MobileAllocationCard holdings={overview} locale={locale} />
+      <CashflowFlow locale={locale} transactions={transactions} />
+      <UpcomingPayments locale={locale} payments={upcomingPayments(new Date(), recurringExpenses, debts)} onOpenLedger={onOpenLedger} />
+      <TodayMovers holdings={overview} locale={locale} />
+      <InvestmentPerformancePanel compact locale={locale} performance={investmentPerformance} />
     </div>
   );
 }
 
-function MobileAllocationCard({ holdings, locale }: { holdings: EnrichedHolding[]; locale: Locale }) {
-  const sorted = [...holdings].sort((a, b) => b.allocationPercent - a.allocationPercent);
-  const donutData = sorted.slice(0, 5).map((holding, index) => ({
-    color: chartPalette[index % chartPalette.length],
-    name: holding.symbol.replace(/\..*$/, ""),
-    value: Math.max(0, holding.allocationPercent),
-  }));
-  const donutRest = sorted.slice(5).reduce((sum, item) => sum + item.allocationPercent, 0);
-  if (donutRest > 0.5) {
-    donutData.push({ color: "#8d99ab", name: tx(locale, "Others"), value: donutRest });
-  }
-  if (donutData.length === 0) return null;
-  return (
-    <section className="rounded-[24px] border border-line bg-[var(--surface-raised)] p-4 shadow-[var(--shadow-soft)]">
-      <h2 className="text-[15px] font-semibold text-ink">{tx(locale, "Allocation")}</h2>
-      <div className="relative mx-auto mt-2 h-[190px] w-full">
-        <ResponsiveContainer height="100%" width="100%">
-          <PieChart>
-            <Pie
-              cornerRadius={5}
-              data={donutData}
-              dataKey="value"
-              endAngle={-270}
-              innerRadius={62}
-              isAnimationActive={false}
-              label={renderMobileDonutPercentLabel}
-              labelLine={false}
-              outerRadius={82}
-              paddingAngle={2}
-              startAngle={90}
-              stroke="none"
-            >
-              {donutData.map((entry) => (
-                <Cell fill={entry.color} key={entry.name} />
-              ))}
-            </Pie>
-          </PieChart>
-        </ResponsiveContainer>
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <p className="text-[10px] text-titanium">{tx(locale, "Assets")}</p>
-          <p className="text-xl font-semibold tracking-[-0.03em] text-ink">{holdings.length}</p>
-        </div>
-      </div>
-      <div className="mt-2 space-y-1">
-        {donutData.map((entry) => (
-          <div className="flex items-center justify-between gap-3 py-1.5" key={entry.name}>
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: entry.color }} />
-              <span className="truncate text-xs font-medium text-ink">{entry.name}</span>
-            </span>
-            <span className="flex shrink-0 items-center gap-2">
-              <span className="h-1 w-16 overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                <span className="block h-full rounded-full" style={{ backgroundColor: entry.color, width: `${Math.min(100, Math.max(2, entry.value))}%` }} />
-              </span>
-              <span className="w-11 text-right text-xs tabular-nums text-titanium">{entry.value.toFixed(1)}%</span>
-            </span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function renderMobileDonutPercentLabel({ cx, cy, midAngle, middleRadius, percent }: PieLabelRenderProps) {
-  const share = (percent ?? 0) * 100;
-  if (share < 5) return null;
-
-  const angle = -(Number(midAngle) * Math.PI) / 180;
-  const radius = Number(middleRadius);
-  const x = Number(cx) + radius * Math.cos(angle);
-  const y = Number(cy) + radius * Math.sin(angle);
-
-  return (
-    <text
-      dominantBaseline="central"
-      fill="#fff"
-      fontSize={10}
-      fontWeight={700}
-      paintOrder="stroke"
-      pointerEvents="none"
-      stroke="rgba(0, 0, 0, 0.65)"
-      strokeWidth={3}
-      textAnchor="middle"
-      x={x}
-      y={y}
-    >
-      {share < 10 ? share.toFixed(1) : share.toFixed(0)}%
-    </text>
-  );
+/** Uses the calendar's due-date rules, so home and ledger always agree. */
+function upcomingPayments(today: Date, recurringExpenses: RecurringExpense[], debts: Debt[]): UpcomingPayment[] {
+  const days = Array.from({ length: 30 }, (_, index) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + index));
+  const schedule = buildMobileScheduleMap(days, recurringExpenses, debts);
+  const payments = days.flatMap((date, daysAway) => {
+    const due = schedule.get(localDateKey(date));
+    if (!due) return [];
+    return [
+      ...due.recurring.map((item) => ({ amount: item.amount, currency: item.currency, date, daysAway, id: item.id, name: item.name })),
+      ...due.debts.map((item) => ({ amount: item.minimum_payment, currency: item.currency, date, daysAway, id: item.id, name: item.name })),
+    ];
+  });
+  // Around February a monthly item can fall due twice within 30 days; keep the first.
+  return payments.filter((item, index) => payments.findIndex((other) => other.id === item.id) === index);
 }
 
 function MobileHoldings({
@@ -814,38 +639,50 @@ function MobileHoldings({
   onEdit: (holding: Holding) => void;
   onSell?: (holding: EnrichedHolding) => void;
 }) {
-  const money = useMoney();
   const t = getDictionary(locale);
-  const [view, setView] = useState<"bubbles" | "list">(() => {
-    if (typeof window === "undefined") return "list";
-    return window.localStorage.getItem("holdingsView") === "list" ? "list" : "bubbles";
-  });
-  const [selectedBubble, setSelectedBubble] = useState<EnrichedHolding | null>(null);
-  const [bubbleFilter, setBubbleFilter] = useState<AssetType | "all">("all");
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-  const showBubbles = view === "bubbles";
 
-  function selectView(next: "bubbles" | "list") {
-    tapLight();
-    setView(next);
-    window.localStorage.setItem("holdingsView", next);
+  function holdingActions(holding: EnrichedHolding) {
+    if (demo || holding.id.startsWith("overview:")) return null;
+    return (
+      <div className={clsx("grid gap-2", holding.source_kind !== "wallet" && onSell ? "grid-cols-3" : "grid-cols-2")}>
+        {holding.source_kind !== "wallet" && onSell && (
+          <button
+            className="focus-ring flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-rose/30 bg-rose/10 text-sm font-semibold text-rose transition hover:bg-rose/20"
+            onClick={() => onSell(holding)}
+            type="button"
+          >
+            <TrendingDown size={14} />
+            {getRecordSaleLabel(locale)}
+          </button>
+        )}
+        <button
+          className="focus-ring flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-line bg-[var(--surface-muted)] text-sm font-semibold text-ink transition hover:bg-white/10"
+          onClick={() => onEdit(holding)}
+          type="button"
+        >
+          <Pencil size={14} />
+          {tx(locale, "Edit")}
+        </button>
+        {holding.source_kind !== "wallet" && (
+          <button
+            className="focus-ring flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-rose/30 bg-rose/10 text-sm font-semibold text-rose transition hover:bg-rose/20"
+            onClick={() => onDelete(holding.id)}
+            type="button"
+          >
+            <Trash2 size={14} />
+            {tx(locale, "Delete holding")}
+          </button>
+        )}
+      </div>
+    );
   }
-  const totalValue = holdings.reduce((sum, holding) => sum + holding.valueUsd, 0);
-  const byProfit = (a: EnrichedHolding, b: EnrichedHolding) =>
-    Number(b.gainKnown) - Number(a.gainKnown) || b.gainUsd - a.gainUsd;
+
   const groupDefinitions: Array<{ label: string; type: AssetType }> = [
       { label: t.stock, type: "stock" },
       { label: tx(locale, "US stocks"), type: "us_stock" },
       { label: tx(locale, "Taiwan stocks"), type: "tw_stock" },
       { label: tx(locale, "Crypto"), type: "crypto" },
     ];
-  const groups = groupDefinitions
-    .map((group) => ({
-      ...group,
-      items: holdings.filter((holding) => holding.asset_type === group.type).sort(byProfit),
-      tone: assetTypeTone(group.type),
-    }))
-    .filter((group) => group.items.length > 0);
   return (
     <div className="space-y-4">
       <button
@@ -857,234 +694,20 @@ function MobileHoldings({
         {tx(locale, "Add holding")}
       </button>
 
-      <div className="grid grid-cols-2 gap-1 rounded-full border border-line bg-[var(--surface-muted)] p-1">
-        {([
-          { id: "bubbles", label: tx(locale, "Bubbles") },
-          { id: "list", label: tx(locale, "List") },
-        ] as const).map((mode) => (
-          <button
-            aria-pressed={view === mode.id}
-            className={clsx(
-              "focus-ring min-h-9 rounded-full px-1.5 text-[11px] font-semibold transition",
-              view === mode.id ? "bg-[var(--surface-raised)] text-[var(--accent)] shadow-sm" : "text-titanium",
-            )}
-            key={mode.id}
-            onClick={() => selectView(mode.id)}
-            type="button"
-          >
-            {mode.label}
-          </button>
-        ))}
-      </div>
-
-      {showBubbles && (
-        <section className="rounded-[24px] border border-line bg-[var(--surface-raised)] p-4 shadow-[var(--shadow-soft)]">
-          <div className="flex flex-wrap gap-1.5">
-            {([{ label: tx(locale, "All"), type: "all" as const }, ...groupDefinitions]).map((chip) => (
-              <button
-                aria-pressed={bubbleFilter === chip.type}
-                className={clsx(
-                  "focus-ring min-h-9 rounded-full border px-3 text-[11px] font-semibold transition",
-                  bubbleFilter === chip.type
-                    ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]"
-                    : "border-line bg-[var(--surface-muted)] text-titanium",
-                )}
-                key={chip.type}
-                onClick={() => {
-                  tapLight();
-                  setBubbleFilter(chip.type);
-                }}
-                type="button"
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
-          <HoldingBubbles
-            holdings={holdings.filter(
-              (holding) =>
-                groupDefinitions.some((group) => group.type === holding.asset_type) &&
-                (bubbleFilter === "all" || holding.asset_type === bubbleFilter),
-            )}
-            locale={locale}
-            onSelect={(holding) => {
-              tapLight();
-              setSelectedBubble(holding);
-            }}
-          />
-          <p className="mt-3 text-center text-[10px] leading-4 text-titanium">
-            {tx(locale, "Bubble size shows weight, color shows today's move. Tap a bubble for details.")}
-          </p>
-        </section>
-      )}
-
-      {!showBubbles && (<>
-      {groups.map((group) => {
-        const subtotal = group.items.reduce((sum, holding) => sum + holding.valueUsd, 0);
-        return (
-          <section key={group.type}>
-            <div className="mb-2 flex items-center justify-between gap-3 px-1">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: group.tone.solid }} />
-                <span className="text-xs font-semibold text-ink">{group.label}</span>
-                <span className="text-[10px] text-titanium">{group.items.length}</span>
-              </span>
-              <span className="text-[11px] text-titanium">
-                {money.fmtUsd(subtotal)} · {totalValue ? ((subtotal / totalValue) * 100).toFixed(1) : "0.0"}%
-              </span>
-            </div>
-            <div className="space-y-3">
-              {group.items.map((holding) => {
-                const editable = !demo && !holding.id.startsWith("overview:");
-                return (
-                  <article
-                    className="relative rounded-[22px] border border-line bg-[var(--surface-raised)] p-4 shadow-[var(--shadow-soft)]"
-                    key={holding.id}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <AssetMark assetType={holding.asset_type} symbol={holding.symbol} />
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold text-ink">{holding.symbol}</p>
-                          <p className="mt-0.5 truncate text-xs text-titanium">{holding.name}</p>
-                        </div>
-                      </div>
-                      {editable && (
-                        <div className="relative shrink-0">
-                          <button
-                            aria-expanded={menuFor === holding.id}
-                            aria-label={`${tx(locale, "More options")} ${holding.symbol}`}
-                            className="focus-ring grid h-9 w-9 place-items-center rounded-full border border-line bg-[var(--surface-muted)] text-titanium shadow-sm transition hover:text-ink"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              tapLight();
-                              setMenuFor((current) => current === holding.id ? null : holding.id);
-                            }}
-                            type="button"
-                          >
-                            <MoreHorizontal size={16} />
-                          </button>
-                          {menuFor === holding.id && (
-                            <>
-                              <div aria-hidden="true" className="fixed inset-0 z-40" onClick={(event) => { event.stopPropagation(); setMenuFor(null); }} />
-                              <div className="absolute right-0 top-full z-50 mt-1 w-40 overflow-hidden rounded-2xl border border-line bg-panel shadow-xl">
-                                {holding.source_kind !== "wallet" && onSell && (
-                                  <button
-                                    className="focus-ring flex min-h-11 w-full items-center gap-2 px-4 text-sm font-semibold text-rose transition hover:bg-rose/10"
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      setMenuFor(null);
-                                      onSell(holding);
-                                    }}
-                                    type="button"
-                                  >
-                                    <TrendingDown size={14} />
-                                    {getRecordSaleLabel(locale)}
-                                  </button>
-                                )}
-                                <button
-                                  className={clsx("focus-ring flex min-h-11 w-full items-center gap-2 px-4 text-sm font-semibold text-ink transition hover:bg-white/10", holding.source_kind !== "wallet" && onSell && "border-t border-line")}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    setMenuFor(null);
-                                    onEdit(holding);
-                                  }}
-                                  type="button"
-                                >
-                                  <Pencil size={14} />
-                                  {tx(locale, "Edit")}
-                                </button>
-                                {holding.source_kind !== "wallet" && (
-                                  <button
-                                    className="focus-ring flex min-h-11 w-full items-center gap-2 border-t border-line px-4 text-sm font-semibold text-rose transition hover:bg-rose/10"
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      setMenuFor(null);
-                                      onDelete(holding.id);
-                                    }}
-                                    type="button"
-                                  >
-                                    <Trash2 size={14} />
-                                    {tx(locale, "Delete")}
-                                  </button>
-                                )}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-4">
-                      <HoldingFacts holding={holding} locale={locale} />
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
-      </>)}
+      <HoldingWheel
+        groups={groupDefinitions}
+        holdings={holdings}
+        locale={locale}
+        renderActions={(holding) => {
+          const actions = holdingActions(holding);
+          return actions && <div className="mt-4">{actions}</div>;
+        }}
+        transactions={investmentTransactions}
+      />
 
       {investmentTransactions && (
-        <InvestmentHistoryPanel compact locale={locale} transactions={investmentTransactions} />
+        <InvestmentHistoryPanel collapsed compact locale={locale} transactions={investmentTransactions} />
       )}
-
-      {selectedBubble && (() => {
-        const holding = selectedBubble;
-        return (
-          <MobileSheet onClose={() => setSelectedBubble(null)} title={holding.symbol}>
-            <div className="space-y-4">
-              <div className="flex min-w-0 items-center gap-3">
-                <AssetMark assetType={holding.asset_type} symbol={holding.symbol} />
-                <p className="min-w-0 truncate text-sm text-titanium">{holding.name}</p>
-              </div>
-              <HoldingFacts holding={holding} locale={locale} />
-              {!demo && !holding.id.startsWith("overview:") && (
-                <div className={clsx("grid gap-2", holding.source_kind !== "wallet" && onSell ? "grid-cols-3" : "grid-cols-2")}>
-                  {holding.source_kind !== "wallet" && onSell && (
-                    <button
-                      className="focus-ring flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-rose/30 bg-rose/10 text-sm font-semibold text-rose transition hover:bg-rose/20"
-                      onClick={() => {
-                        setSelectedBubble(null);
-                        onSell(holding);
-                      }}
-                      type="button"
-                    >
-                      <TrendingDown size={14} />
-                      {getRecordSaleLabel(locale)}
-                    </button>
-                  )}
-                  <button
-                    className="focus-ring flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-line bg-[var(--surface-muted)] text-sm font-semibold text-ink transition hover:bg-white/10"
-                    onClick={() => {
-                      setSelectedBubble(null);
-                      onEdit(holding);
-                    }}
-                    type="button"
-                  >
-                    <Pencil size={14} />
-                    {tx(locale, "Edit")}
-                  </button>
-                  {holding.source_kind !== "wallet" && (
-                    <button
-                      className="focus-ring flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-rose/30 bg-rose/10 text-sm font-semibold text-rose transition hover:bg-rose/20"
-                      onClick={() => {
-                        setSelectedBubble(null);
-                        onDelete(holding.id);
-                      }}
-                      type="button"
-                    >
-                      <Trash2 size={14} />
-                      {tx(locale, "Delete holding")}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </MobileSheet>
-        );
-      })()}
     </div>
   );
 }
@@ -1138,7 +761,7 @@ function MobileCashflow({
 }) {
   const money = useMoney();
   const zh = locale === "zh";
-  const [section, setSection] = useState<"transactions" | "recurring" | "debts" | "flow">("transactions");
+  const [section, setSection] = useState<"transactions" | "recurring" | "debts">("transactions");
   const todayKey = localDateKey(new Date());
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [calendarMonth, setCalendarMonth] = useState(() => {
@@ -1159,7 +782,6 @@ function MobileCashflow({
   const leftCopy = moneyLeftCopy[locale];
   const [expenseHistoryOpen, setExpenseHistoryOpen] = useState(false);
   const sections = [
-    { id: "flow", label: financialCopy(locale).tab },
     { id: "transactions", label: tx(locale, "Cashflow") },
     { id: "recurring", label: tx(locale, "Recurring") },
     { id: "debts", label: tx(locale, "Debts") },
@@ -1188,7 +810,7 @@ function MobileCashflow({
         />
       </div>
 
-      <div className="grid grid-cols-4 gap-1 rounded-full border border-line bg-[var(--surface-muted)] p-1">
+      <div className="grid grid-cols-3 gap-1 rounded-full border border-line bg-[var(--surface-muted)] p-1">
         {sections.map((item) => (
           <button
             aria-pressed={section === item.id}
@@ -1207,30 +829,35 @@ function MobileCashflow({
         ))}
       </div>
 
-      {section === "flow" && <CashflowFlow transactions={transactions} debts={debts} assetValue={assetValue} locale={locale} />}
       {section === "transactions" && (
         <>
           <button className="focus-ring primary-button flex min-h-12 w-full items-center justify-center gap-2 rounded-full font-semibold" onClick={() => onAdd("expense", selectedDate)} type="button">
             <Plus size={18} />
             {tx(locale, "Add income or expense")}
           </button>
-          <MobileCashflowCalendar
-            calendarMonth={calendarMonth}
-            debts={debts}
-            locale={locale}
-            recurringExpenses={recurringExpenses}
-            selectedDate={selectedDate}
-            transactions={transactions}
-            onAdd={() => onAdd("expense", selectedDate)}
-            onChangeMonth={(offset) => {
-              const next = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + offset, 1);
-              setCalendarMonth(next);
-              setSelectedDate(localDateKey(next));
-            }}
-            onSelectDate={setSelectedDate}
-            onEditTransaction={demo ? undefined : onEditTransaction}
-            onDeleteTransaction={demo ? undefined : onDeleteTransaction}
-          />
+          <div>
+            <MobileCashflowCalendar
+              calendarMonth={calendarMonth}
+              debts={debts}
+              locale={locale}
+              recurringExpenses={recurringExpenses}
+              selectedDate={selectedDate}
+              transactions={transactions}
+              onChangeMonth={(offset) => {
+                const next = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + offset, 1);
+                setCalendarMonth(next);
+                setSelectedDate(localDateKey(next));
+              }}
+              onSelectDate={setSelectedDate}
+            />
+            <MonthReceipt
+              locale={locale}
+              month={calendarMonth}
+              selectedDate={selectedDate}
+              transactions={transactions}
+              onEdit={demo ? undefined : onEditTransaction}
+            />
+          </div>
         </>
       )}
 
@@ -1294,6 +921,7 @@ function MobileCashflow({
 
       {section === "debts" && (
         <>
+          <CurrentBalances assetValue={assetValue} debts={debts} locale={locale} />
           <button className="focus-ring primary-button flex min-h-12 w-full items-center justify-center gap-2 rounded-full font-semibold" onClick={onAddDebt} type="button">
             <Plus size={18} />
             {tx(locale, "Add loan or debt")}
@@ -1415,11 +1043,8 @@ function MobileCashflowCalendar({
   recurringExpenses,
   selectedDate,
   transactions,
-  onAdd,
   onChangeMonth,
   onSelectDate,
-  onEditTransaction,
-  onDeleteTransaction,
 }: {
   calendarMonth: Date;
   debts: Debt[];
@@ -1427,21 +1052,14 @@ function MobileCashflowCalendar({
   recurringExpenses: RecurringExpense[];
   selectedDate: string;
   transactions: CashflowTransaction[];
-  onAdd: () => void;
   onChangeMonth: (offset: number) => void;
   onSelectDate: (date: string) => void;
-  onEditTransaction?: (transaction: CashflowTransaction) => void;
-  onDeleteTransaction?: (id: string) => Promise<boolean>;
 }) {
   const money = useMoney();
   const zh = locale === "zh";
   const todayKey = localDateKey(new Date());
   const days = mobileCalendarDays(calendarMonth);
-  const selectedTransactions = transactions
-    .filter((transaction) => transaction.transaction_date === selectedDate)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
   const schedulesByDate = buildMobileScheduleMap(days, recurringExpenses, debts);
-  const selectedSchedules = schedulesByDate.get(selectedDate) ?? { debts: [], recurring: [] };
   const eventsByDate = transactions.reduce<Map<string, Set<CashflowType>>>((map, transaction) => {
     const kinds = map.get(transaction.transaction_date) ?? new Set<CashflowType>();
     kinds.add(transaction.transaction_type);
@@ -1457,7 +1075,7 @@ function MobileCashflowCalendar({
   });
 
   return (
-    <section className="rounded-[24px] border border-line bg-[var(--surface-raised)] p-4 shadow-[var(--shadow-soft)]">
+    <section className="relative z-[1] rounded-[24px] border border-line bg-[var(--surface-raised)] p-4 shadow-[var(--shadow-soft)]">
       <div className="flex items-center justify-between gap-2">
         <h2 className="min-w-0 truncate text-[15px] font-semibold text-ink">{monthLabel}</h2>
         <div className="flex shrink-0 items-center gap-1">
@@ -1556,74 +1174,6 @@ function MobileCashflowCalendar({
         </span>
         <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-mint" />{tx(locale, "Income")}</span>
         <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-rose" />{tx(locale, "Expense")}</span>
-      </div>
-
-      <div className="mt-3 border-t border-line pt-4">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-sm font-semibold text-ink">{formatDate(selectedDate, locale)}</h3>
-          <button
-            aria-label={zh ? `新增 ${formatDate(selectedDate, locale)} 的紀錄` : `Add a record for ${formatDate(selectedDate, locale)}`}
-            className="focus-ring flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent)]"
-            onClick={onAdd}
-            type="button"
-          >
-            <Plus size={13} />
-            {tx(locale, "Add")}
-          </button>
-        </div>
-        {(selectedSchedules.recurring.length > 0 || selectedSchedules.debts.length > 0) && (
-          <div className="mt-3 space-y-2">
-            {selectedSchedules.recurring.map((expense) => (
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--accent)]/25 bg-[var(--accent-soft)] p-3" key={`recurring-${expense.id}`}>
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-ink">{expense.name}</p>
-                  <p className="mt-0.5 text-[10px] text-[var(--accent)]">
-                    {expense.is_subscription ? (tx(locale, "Subscription")) : (tx(locale, "Recurring bill"))}
-                  </p>
-                </div>
-                <p className="shrink-0 text-xs font-bold text-[var(--accent)]">{money.fmtAmount(expense.amount, expense.currency)}</p>
-              </div>
-            ))}
-            {selectedSchedules.debts.map((debt) => (
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-[var(--surface-muted)] p-3" key={`debt-${debt.id}`}>
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-ink">{debt.name}</p>
-                  <p className="mt-0.5 text-[10px] text-titanium">{tx(locale, "Loan or debt payment")}</p>
-                </div>
-                <p className="shrink-0 text-xs font-bold text-ink">{money.fmtAmount(debt.minimum_payment, debt.currency)}</p>
-              </div>
-            ))}
-          </div>
-        )}
-        {!selectedTransactions.length && !selectedSchedules.recurring.length && !selectedSchedules.debts.length ? (
-          <p className="mt-4 rounded-2xl bg-[var(--surface-muted)] p-4 text-center text-xs text-titanium">
-            {tx(locale, "No records for this day. Tap + to add one.")}
-          </p>
-        ) : selectedTransactions.length ? (
-          <div className="mt-2 divide-y divide-line">
-            {selectedTransactions.map((transaction) => (
-              <div className="flex items-center justify-between gap-3 py-3" key={transaction.id}>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-ink">{transaction.description}</p>
-                  <p className="mt-0.5 text-[10px] text-titanium">{transaction.category}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <p className={clsx("text-sm font-semibold", transaction.transaction_type === "income" ? "text-mint" : "text-rose")}>
-                    {transaction.transaction_type === "income" ? "+" : "-"}{money.fmtAmountFull(transaction.amount, transaction.currency)}
-                  </p>
-                  {onEditTransaction && onDeleteTransaction && (
-                    <TransactionActions
-                      label={transaction.description}
-                      locale={locale}
-                      onDelete={() => onDeleteTransaction(transaction.id)}
-                      onEdit={() => onEditTransaction(transaction)}
-                    />
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : null}
       </div>
     </section>
   );
@@ -2481,76 +2031,7 @@ function QuickAction({
   );
 }
 
-function MobileAssetRow({ holding, locale }: { holding: EnrichedHolding; locale: Locale }) {
-  const money = useMoney();
-  const warning = getDictionary(locale).gainEstimateWarning;
-  return (
-    <div className="flex items-center justify-between gap-3 py-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <AssetMark assetType={holding.asset_type} symbol={holding.symbol} />
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-ink">{holding.symbol}</p>
-          <p className="mt-0.5 truncate text-xs text-titanium">{holding.name}</p>
-        </div>
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="text-sm font-semibold text-ink">{money.fmtUsd(holding.valueUsd)}</p>
-        <div className="mt-0.5 flex items-center justify-end gap-0.5">
-          <p className={clsx("text-xs font-medium", !holding.gainKnown ? "text-titanium" : holding.gainUsd >= 0 ? "text-mint" : "text-rose")}>
-            {!holding.gainKnown ? "N/A" : formatPercent(holding.gainPercent)}
-          </p>
-          {holding.gainEstimated && <GainCoverageWarning compact label={warning} text={warning} />}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function AssetMark({ assetType, symbol }: { assetType?: AssetType; symbol: string }) {
-  const tone = assetTypeTone(assetType);
-  return (
-    <span
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
-      style={{ backgroundColor: tone.soft, color: tone.solid }}
-    >
-      {symbol.replace(/\..*$/, "").slice(0, 3).toUpperCase()}
-    </span>
-  );
-}
-
-function assetTypeTone(assetType?: AssetType) {
-  switch (assetType) {
-    case "stock":
-    case "us_stock":
-      return { solid: "#6f7ce8", soft: "rgba(111, 124, 232, 0.14)" };
-    case "tw_stock":
-      return { solid: "#2fa88b", soft: "rgba(47, 168, 139, 0.14)" };
-    case "crypto":
-      return { solid: "#d99a3d", soft: "rgba(217, 154, 61, 0.14)" };
-    default:
-      return { solid: "var(--accent)", soft: "var(--accent-soft)" };
-  }
-}
-
 const chartPalette = ["#c9a227", "#6f7ce8", "#2fa88b", "#d97757", "#8d99ab", "#a678d9"];
-
-function buildAllocationSegments(holdings: EnrichedHolding[]) {
-  const sorted = [...holdings].sort((a, b) => b.allocationPercent - a.allocationPercent);
-  const top = sorted.slice(0, 4);
-  const rest = sorted.slice(4).reduce((sum, item) => sum + item.allocationPercent, 0);
-  const segments = top
-    .filter((item) => item.allocationPercent > 0)
-    .map((item, index) => ({
-      color: chartPalette[index % chartPalette.length],
-      id: item.id,
-      label: item.symbol.replace(/\..*$/, ""),
-      percent: item.allocationPercent,
-    }));
-  if (rest > 0.5) {
-    segments.push({ color: "#8d99ab", id: "others", label: "Others", percent: rest });
-  }
-  return segments;
-}
 
 function AssetFact({
   label,
@@ -2643,17 +2124,6 @@ function debtTypeLabel(type: DebtType, locale: Locale) {
     other: "Other",
   };
   return tx(locale, labels[type]);
-}
-
-function getTransactionBuckets(transactions: CashflowTransaction[]) {
-  const result = {
-    income: emptyCurrencyBuckets(),
-    expense: emptyCurrencyBuckets(),
-  };
-  transactions.forEach((transaction) => {
-    result[transaction.transaction_type][transaction.currency] += transaction.amount;
-  });
-  return result;
 }
 
 type MobileScheduleGroup = {
