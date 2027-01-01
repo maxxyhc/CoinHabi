@@ -43,3 +43,13 @@ test('lays out Monday to Friday and ignores rows outside the week', () => {
   assert.deepEqual([...week.days.map((d) => d.date)], ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13']);
   assert.equal(week.total, 0);
 });
+
+test('upcoming earnings list only held companies still to report, soonest first', () => {
+  const items = exports.buildUpcomingEarnings([
+    row('LATE', '2027-01-12', 'bmo', 1),
+    row('SOON', '2027-01-04', 'amc', 1),
+    row('OTHER', '2027-01-02', 'amc', 1),
+    { ...row('DONE', '2027-01-01', 'bmo', 1), epsActual: 2 },
+  ], '2027-01-01', ['late', 'soon', 'done']);
+  assert.deepEqual([...items].map((item) => [item.symbol, item.daysAway]), [['SOON', 3], ['LATE', 11]]);
+});

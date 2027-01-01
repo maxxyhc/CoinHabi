@@ -39,11 +39,12 @@ const copy: Record<Locale, HomeCopy> = {
 };
 const dateLocales: Record<Locale, string> = { en: "en-US", es: "es-ES", ja: "ja-JP", ko: "ko-KR", zh: "zh-TW" };
 
-function Section({ action, children, title }: { action?: React.ReactNode; children: React.ReactNode; title: string }) {
+/** `plain` drops the card: the desktop home separates its columns with lines instead. */
+export function Section({ action, children, plain, title }: { action?: React.ReactNode; children: React.ReactNode; plain?: boolean; title: string }) {
   return (
-    <section className="rounded-[24px] border border-line bg-[var(--surface-raised)] p-4 shadow-[var(--shadow-soft)]">
+    <section className={plain ? undefined : "rounded-[24px] border border-line bg-[var(--surface-raised)] p-4 shadow-[var(--shadow-soft)]"}>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+        <h2 className={clsx("font-semibold text-ink", plain ? "text-lg" : "text-[15px]")}>{title}</h2>
         {action}
       </div>
       {children}
@@ -52,22 +53,26 @@ function Section({ action, children, title }: { action?: React.ReactNode; childr
 }
 
 /** Recurring charges and debt payments falling due in the next 30 days, soonest first. */
-export function UpcomingPayments({ locale, payments, onOpenLedger }: { locale: Locale; payments: UpcomingPayment[]; onOpenLedger: () => void }) {
+export function UpcomingPayments({ locale, payments, plain, onOpenLedger }: { locale: Locale; payments: UpcomingPayment[]; plain?: boolean; onOpenLedger: () => void }) {
   const money = useMoney();
   const c = copy[locale];
   const total = payments.reduce((sum, item) => sum + currencyAmountToUsd(item.amount, item.currency, money.fx), 0);
   const hidden = payments.length - MAX_PAYMENTS;
   const when = (days: number) => days === 0 ? c.today : days === 1 ? c.tomorrow : c.inDays(days);
   return (
-    <Section action={payments.length > 0 && <span className="text-xs text-titanium">{c.next30} <b className="font-semibold text-ink">{money.fmtUsd(total)}</b></span>} title={c.upcoming}>
+    <Section action={payments.length > 0 && <span className="text-xs text-titanium">{c.next30} <b className="font-semibold text-ink">{money.fmtUsd(total)}</b></span>} plain={plain} title={c.upcoming}>
       {payments.length ? (
         <ul className="mt-1.5 divide-y divide-line">
           {payments.slice(0, MAX_PAYMENTS).map((item) => (
             <li className="flex items-center gap-3 py-2.5" key={item.id}>
-              <span className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-2xl bg-[var(--accent-soft)] leading-none text-[var(--accent)]">
-                <span className="text-[10px] font-medium">{item.date.toLocaleDateString(dateLocales[locale], { month: "short" })}</span>
-                <span className="mt-1 text-sm font-semibold">{item.date.getDate()}</span>
-              </span>
+              {plain ? (
+                <span className="w-10 shrink-0 text-sm tabular-nums text-titanium">{item.date.getMonth() + 1}/{item.date.getDate()}</span>
+              ) : (
+                <span className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-2xl bg-[var(--accent-soft)] leading-none text-[var(--accent)]">
+                  <span className="text-[10px] font-medium">{item.date.toLocaleDateString(dateLocales[locale], { month: "short" })}</span>
+                  <span className="mt-1 text-sm font-semibold">{item.date.getDate()}</span>
+                </span>
+              )}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-ink">{item.name}</span>
                 <span className="mt-0.5 block text-xs text-titanium">{when(item.daysAway)}</span>
@@ -88,7 +93,7 @@ export function UpcomingPayments({ locale, payments, onOpenLedger }: { locale: L
 }
 
 /** Which holdings moved the total today. The wallet cards show gain since purchase instead. */
-export function TodayMovers({ holdings, locale }: { holdings: EnrichedHolding[]; locale: Locale }) {
+export function TodayMovers({ holdings, locale, plain }: { holdings: EnrichedHolding[]; locale: Locale; plain?: boolean }) {
   const money = useMoney();
   const c = copy[locale];
   const moved = holdings.filter((holding) => Math.abs(holding.dayChangeUsd) >= 0.01).sort((a, b) => Math.abs(b.dayChangeUsd) - Math.abs(a.dayChangeUsd));
@@ -96,7 +101,7 @@ export function TodayMovers({ holdings, locale }: { holdings: EnrichedHolding[];
   const largest = Math.abs(moved[0].dayChangeUsd);
   const up = moved.filter((holding) => holding.dayChangeUsd > 0).length;
   return (
-    <Section action={<span className="text-xs font-medium"><span className="text-mint">{c.up(up)}</span> <span className="ml-1 text-rose">{c.down(moved.length - up)}</span></span>} title={c.movers}>
+    <Section action={<span className="text-xs font-medium"><span className="text-mint">{c.up(up)}</span> <span className="ml-1 text-rose">{c.down(moved.length - up)}</span></span>} plain={plain} title={c.movers}>
       <ul className="mt-2 space-y-1">
         {moved.slice(0, MAX_MOVERS).map((holding) => {
           const gain = holding.dayChangeUsd > 0;
@@ -105,7 +110,7 @@ export function TodayMovers({ holdings, locale }: { holdings: EnrichedHolding[];
             <li className="grid min-h-10 grid-cols-[3.25rem_minmax(0,1fr)_8.25rem] items-center gap-3 text-xs" key={holding.id}>
               <span className="truncate text-sm font-semibold text-ink">{holding.symbol.replace(/\..*$/, "")}</span>
               {/* Losses grow left of the centre line, gains grow right. */}
-              <span aria-hidden="true" className="relative h-2 rounded-full bg-[var(--surface-muted)]">
+              <span aria-hidden="true" className={clsx("relative h-2 rounded-full", plain ? "bg-line" : "bg-[var(--surface-muted)]")}>
                 <span
                   className={clsx("absolute inset-y-0 rounded-full", gain ? "left-1/2 bg-mint" : "right-1/2 bg-rose")}
                   style={{ width: `${Math.max(3, (Math.abs(holding.dayChangeUsd) / largest) * 50)}%` }}

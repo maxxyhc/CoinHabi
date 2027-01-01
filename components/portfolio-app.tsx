@@ -2,7 +2,6 @@
 
 import { queueFlowActivity } from "@/lib/flow-activity";
 import { CashflowFlow } from "@/components/cashflow-flow";
-import { InvestmentCost } from "@/components/investment-cost";
 import { financialCopy } from "@/components/financial-summary-copy";
 import { FxStatus, fxCopy } from "@/components/fx-status";
 import { FX_CACHE_KEY, parseFxCache } from "@/lib/market/fx";
@@ -33,7 +32,6 @@ import {
   Maximize2,
   Music,
   Pencil,
-  PieChart as PieIcon,
   Plus,
   Play,
   ReceiptText,
@@ -66,7 +64,6 @@ import {
 import type { PieLabelRenderProps } from "recharts";
 import clsx from "clsx";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
-import { TradingViewWidget, toTradingViewSymbol } from "@/components/tradingview-widget";
 import { WalletTracker } from "@/components/wallet-tracker";
 import { HoldingsImport } from "@/components/holdings-import";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -77,7 +74,7 @@ import { formatHoldingQuantity, formatTaiwanShares, HoldingFacts } from "@/compo
 import { HoldingForm } from "@/components/holding-form";
 import { BacktestCard } from "@/components/backtest-card";
 import { EarningsCalendar } from "@/components/earnings-calendar";
-import { HoldingsNews } from "@/components/holdings-news";
+import { DesktopHome } from "@/components/desktop-home";
 import { InfoTip } from "@/components/info-tip";
 import {
   InvestmentHistoryPanel,
@@ -712,6 +709,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     () => enrichHoldings(holdings, market?.quotes ?? {}, market?.fx ?? 1 / 32),
     [holdings, market],
   );
+  const overviewHoldings = useMemo(() => aggregateHoldingsForOverview(enriched), [enriched]);
   const totals = useMemo(() => getPortfolioTotals(enriched), [enriched]);
   const investmentPerformance = useMemo(
     () => getInvestmentPerformance(enriched, investmentTransactions, market?.fx ?? 1 / 32),
@@ -1641,7 +1639,18 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           )}
 
           {activeTab === "dashboard" && (
-            <DashboardView enriched={enriched} assetMix={assetMix} investmentPerformance={investmentPerformance} locale={locale} totals={totals} t={t} onEdit={startEdit} />
+            <DesktopHome
+              budgets={monthlyBudgets}
+              debts={debts}
+              holdings={overviewHoldings}
+              ledgerMoney={ledgerMoney}
+              locale={locale}
+              recurringExpenses={recurringExpenses}
+              totals={totals}
+              transactions={cashflowTransactions}
+              onAddHolding={() => setActiveTab("holdings")}
+              onOpenLedger={() => setActiveTab("cashflow")}
+            />
           )}
 
           {activeTab === "holdings" && (
@@ -1669,7 +1678,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           )}
 
           {activeTab === "quantities" && (
-            <QuantitiesView enriched={aggregateHoldingsForOverview(enriched)} locale={locale} t={t} />
+            <QuantitiesView enriched={overviewHoldings} locale={locale} t={t} />
           )}
 
           {activeTab === "cashflow" && (
@@ -1746,6 +1755,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
               assetMix={assetMix}
               currencyMix={currencyMix}
               enriched={enriched}
+              investmentPerformance={investmentPerformance}
               locale={locale}
               t={t}
             />
@@ -1846,215 +1856,6 @@ function Header({
         </button>
       </div>
     </header>
-  );
-}
-
-function DashboardView({
-  enriched,
-  assetMix,
-  investmentPerformance,
-  locale,
-  totals,
-  t,
-  onEdit,
-}: {
-  enriched: EnrichedHolding[];
-  assetMix: Array<{ name: string; value: number }>;
-  investmentPerformance: ReturnType<typeof getInvestmentPerformance>;
-  locale: Locale;
-  totals: ReturnType<typeof getPortfolioTotals>;
-  t: ReturnType<typeof getDictionary>;
-  onEdit: (holding: Holding) => void;
-}) {
-  const money = useMoney();
-  const investmentHoldings = useMemo(
-    () => sortDashboardHoldings(aggregateHoldingsForOverview(enriched)),
-    [enriched],
-  );
-  const sourceMap = useMemo(() => buildSourceMap(enriched), [enriched]);
-  const [chartKey, setChartKey] = useState("");
-  const [tradingViewTheme, setTradingViewTheme] = useState<"dark" | "light">("light");
-  const selectedChartHolding = investmentHoldings.find((holding) => holdingSourceKey(holding) === chartKey) ?? investmentHoldings[0] ?? null;
-  const tradingViewSymbol = selectedChartHolding ? toTradingViewSymbol(selectedChartHolding) : null;
-  const performanceHoldings = investmentHoldings.filter((holding) => holding.gainConfirmed);
-  const leaders = [...performanceHoldings].sort((a, b) => b.gainPercent - a.gainPercent).slice(0, 3);
-  const laggards = [...performanceHoldings].sort((a, b) => a.gainPercent - b.gainPercent).slice(0, 3);
-  const gainWarning = t.gainCoverageWarning
-    .replace("{known}", String(totals.gainKnownCount))
-    .replace("{total}", String(totals.gainInvestmentCount));
-  const showGainWarning = totals.gainInvestmentCount > 0 && !totals.gainDataComplete;
-
-  useEffect(() => {
-    const updateTheme = () => setTradingViewTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
-    updateTheme();
-    const observer = new MutationObserver(updateTheme);
-    observer.observe(document.documentElement, { attributeFilter: ["data-theme"], attributes: true });
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!investmentHoldings.length) {
-      setChartKey("");
-      return;
-    }
-    if (!investmentHoldings.some((holding) => holdingSourceKey(holding) === chartKey)) {
-      setChartKey(holdingSourceKey(investmentHoldings[0]));
-    }
-  }, [chartKey, investmentHoldings]);
-
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard footer={<InvestmentCost holdings={enriched} locale={locale} />} primary label={t.totalValue} value={money.fmtUsd(totals.totalValue)} icon={<CircleDollarSign size={20} />} />
-        <MetricCard
-          icon={<Activity size={20} />}
-          label={t.totalGain}
-          trend={totals.hasGainData ? totals.totalGain : undefined}
-          value={totals.hasGainData ? money.fmtUsd(totals.totalGain) : "N/A"}
-          warning={showGainWarning ? gainWarning : undefined}
-        />
-        <MetricCard label={t.dayChange} value={money.fmtUsd(totals.dayChange)} detail={formatPercent(totals.dayChangePercent)} trend={totals.dayChange} icon={<RefreshCw size={20} />} />
-        <MetricCard
-          icon={<BarChart3 size={20} />}
-          label={t.returnRate}
-          trend={totals.hasGainData ? totals.totalReturn : undefined}
-          value={totals.hasGainData ? formatPercent(totals.totalReturn) : "N/A"}
-          warning={showGainWarning ? gainWarning : undefined}
-        />
-      </div>
-
-      <InvestmentPerformancePanel locale={locale} performance={investmentPerformance} />
-
-      <section className="glass-panel apple-card p-5 sm:p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-xl font-semibold text-ink">TradingView</h3>
-          </div>
-          <select
-            className="input-control focus-ring min-w-[180px] px-3 text-sm"
-            value={selectedChartHolding ? holdingSourceKey(selectedChartHolding) : ""}
-            onChange={(event) => setChartKey(event.target.value)}
-          >
-            {investmentHoldings.map((holding) => (
-              <option key={holdingSourceKey(holding)} value={holdingSourceKey(holding)}>
-                {holding.symbol} · {holding.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <TradingViewWidget locale={locale} symbol={tradingViewSymbol} theme={tradingViewTheme} />
-      </section>
-
-      <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_360px]">
-        <section className="glass-panel apple-card p-5 sm:p-6">
-          <div className="mb-5 flex items-center justify-between">
-            <div>
-              <h3 className="text-xl font-semibold text-ink">{t.investmentHoldings}</h3>
-              <p className="mt-1 text-sm text-titanium">{investmentHoldings.length}</p>
-            </div>
-          </div>
-          <HoldingsTable
-            allowEdit={false}
-            compact
-            enriched={investmentHoldings}
-            locale={locale}
-            sourceMap={sourceMap}
-            t={t}
-            onDelete={() => undefined}
-            onEdit={onEdit}
-          />
-        </section>
-
-        <div className="space-y-5">
-          <section className="glass-panel apple-card p-5 sm:p-6">
-            <div className="mb-5 flex items-center gap-2">
-              <PieIcon size={20} style={{ color: "var(--accent)" }} />
-              <h3 className="text-xl font-semibold text-ink">{t.assetMix}</h3>
-            </div>
-            <ChartPanel data={assetMix.map((item) => ({ ...item, name: t[item.name as AssetType] }))} />
-          </section>
-
-          <DayMoversPanel holdings={investmentHoldings} locale={locale} totals={totals} />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <RankPanel title={t.leaders} holdings={leaders} t={t} />
-        <RankPanel title={t.laggards} holdings={laggards} t={t} />
-      </div>
-
-      <HoldingsNews holdings={enriched} locale={locale} />
-    </div>
-  );
-}
-
-function DayMoversPanel({
-  holdings,
-  locale,
-  totals,
-}: {
-  holdings: EnrichedHolding[];
-  locale: Locale;
-  totals: ReturnType<typeof getPortfolioTotals>;
-}) {
-  const money = useMoney();
-  const movers = [...holdings]
-    .filter((holding) => holding.quote && Math.abs(holding.dayChangeUsd) > 0.005)
-    .sort((a, b) => b.dayChangeUsd - a.dayChangeUsd)
-    .slice(0, 8);
-  const maxAbs = Math.max(...movers.map((holding) => Math.abs(holding.dayChangeUsd)), 1);
-  const totalPositive = totals.dayChange >= 0;
-
-  return (
-    <section className="glass-panel apple-card p-5 sm:p-6">
-      <div className="mb-1 flex items-center gap-2">
-        <Activity size={20} style={{ color: "var(--accent)" }} />
-        <h3 className="text-xl font-semibold text-ink">{tx(locale, "Today's movers")}</h3>
-      </div>
-      <p className="mb-5 text-sm text-titanium">
-        {tx(locale, "What moved your portfolio today (USD)")}
-      </p>
-      {movers.length ? (
-        <>
-          <div className="space-y-2.5">
-            {movers.map((holding) => {
-              const positive = holding.dayChangeUsd >= 0;
-              const width = Math.max((Math.abs(holding.dayChangeUsd) / maxAbs) * 50, 1.5);
-              return (
-                <div className="grid grid-cols-[76px_minmax(0,1fr)_92px] items-center gap-3 text-sm" key={holding.id}>
-                  <span className="truncate font-medium text-ink" title={holding.name}>{holding.symbol}</span>
-                  <div className="relative h-3.5">
-                    <span className="absolute bottom-[-3px] left-1/2 top-[-3px] w-px bg-line" />
-                    <span
-                      className={clsx(
-                        "absolute inset-y-0",
-                        positive ? "left-1/2 rounded-r bg-mint" : "right-1/2 rounded-l bg-rose",
-                      )}
-                      style={{ width: `${width}%` }}
-                    />
-                  </div>
-                  <span className={clsx("text-right tabular-nums", positive ? "text-mint" : "text-rose")}>
-                    {positive ? "+" : ""}
-                    {money.fmtUsd(holding.dayChangeUsd)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-5 flex items-baseline justify-between gap-3 border-t border-line pt-3">
-            <span className="text-sm text-titanium">{tx(locale, "Total today")}</span>
-            <span className={clsx("font-semibold tabular-nums", totalPositive ? "text-mint" : "text-rose")}>
-              {totalPositive ? "+" : ""}
-              {money.fmtUsd(totals.dayChange)} · {formatPercent(totals.dayChangePercent)}
-            </span>
-          </div>
-        </>
-      ) : (
-        <p className="subtle-panel apple-card-sm p-4 text-sm text-titanium">
-          {tx(locale, "No intraday change data to show yet.")}
-        </p>
-      )}
-    </section>
   );
 }
 
@@ -4216,12 +4017,14 @@ function AnalysisView({
   assetMix,
   currencyMix,
   enriched,
+  investmentPerformance,
   locale,
   t,
 }: {
   assetMix: Array<{ name: string; value: number }>;
   currencyMix: Array<{ name: string; value: number }>;
   enriched: EnrichedHolding[];
+  investmentPerformance: ReturnType<typeof getInvestmentPerformance>;
   locale: Locale;
   t: ReturnType<typeof getDictionary>;
 }) {
@@ -4326,6 +4129,8 @@ function AnalysisView({
 
   return (
     <div className="space-y-5">
+      <InvestmentPerformancePanel locale={locale} performance={investmentPerformance} />
+
       <section className="glass-panel apple-card overflow-hidden p-5 sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -4769,28 +4574,21 @@ function SettingsView({
 }
 
 function HoldingsTable({
-  allowEdit = true,
-  compact = false,
   enriched,
   locale,
-  sourceMap,
   t,
   onDelete,
   onEdit,
   onSell,
 }: {
-  allowEdit?: boolean;
-  compact?: boolean;
   enriched: EnrichedHolding[];
   locale: Locale;
-  sourceMap?: Map<string, EnrichedHolding[]>;
   t: ReturnType<typeof getDictionary>;
   onDelete: (id: string) => void;
   onEdit: (holding: Holding) => void;
   onSell?: (holding: EnrichedHolding) => void;
 }) {
   const money = useMoney();
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   if (!enriched.length) {
     return <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">{t.noInvestmentHoldings}</div>;
@@ -4798,48 +4596,29 @@ function HoldingsTable({
 
   return (
     <div className="overflow-x-auto rounded-[18px] border border-line">
-      <table className={clsx("w-full border-collapse text-left text-sm", compact ? "min-w-[810px]" : "min-w-[930px]")}>
+      <table className="w-full min-w-[930px] border-collapse text-left text-sm">
         <thead className="bg-white/5 text-xs uppercase tracking-[0.08em] text-titanium">
           <tr>
             <th className="w-[230px] px-4 py-3">{t.symbol}</th>
-            {compact && <th className="w-[120px] px-4 py-3">{t.type}</th>}
-              <>
-                {compact && <th className="w-[140px] px-4 py-3 text-right">{t.averageCost}</th>}
-                <th className="w-[145px] px-4 py-3 text-right">{t.netGain}</th>
-                <th className="w-[130px] px-4 py-3 text-right">{t.currentPrice}</th>
-                {!compact && <>
-                  <th className="w-[120px] px-4 py-3 text-right">{t.quantity}</th>
-                  <th className="w-[140px] px-4 py-3 text-right">{t.averageCost}</th>
-                </>}
-              </>
-            {!compact && <th className="w-[110px] px-4 py-3 text-right"></th>}
+            <th className="w-[145px] px-4 py-3 text-right">{t.netGain}</th>
+            <th className="w-[130px] px-4 py-3 text-right">{t.currentPrice}</th>
+            <th className="w-[120px] px-4 py-3 text-right">{t.quantity}</th>
+            <th className="w-[140px] px-4 py-3 text-right">{t.averageCost}</th>
+            <th className="w-[110px] px-4 py-3 text-right"></th>
           </tr>
         </thead>
         <tbody>
-          {enriched.map((holding) => {
-            const sourceKey = holdingSourceKey(holding);
-            const sources = sourceMap?.get(sourceKey) ?? [];
-            const hasSources = sources.length > 1;
-            const isExpanded = expanded.has(sourceKey);
-            const currentPriceCell = (
-              <td className="whitespace-nowrap px-4 py-4 text-right text-ink" key="current-price">
-                <CurrentPriceValue holding={holding} unavailableLabel={t.priceUnavailable} />
+          {enriched.map((holding) => (
+            <tr key={holding.id} className="border-t border-line transition hover:bg-white/5">
+              <td className="px-4 py-4">
+                <span className="block font-semibold text-ink">{holding.symbol}</span>
+                <span className="block text-xs text-titanium">{holding.name}</span>
               </td>
-            );
-            const averageCostCell = (
-              <td className="whitespace-nowrap px-4 py-4 text-right text-ink" key="average-cost">
-                <AverageCostValue editLabel={t.averageCost} holding={holding} unknownLabel={t.costUnknown} />
-              </td>
-            );
-            const netGainCell = (
-              <td
-                className={clsx("whitespace-nowrap px-4 py-4 text-right", !holding.gainKnown ? "text-titanium" : holding.gainUsd >= 0 ? "text-mint" : "text-rose")}
-                key="net-gain"
-              >
+              <td className={clsx("whitespace-nowrap px-4 py-4 text-right", !holding.gainKnown ? "text-titanium" : holding.gainUsd >= 0 ? "text-mint" : "text-rose")}>
                 {!holding.gainKnown ? <UnknownCostLabel label="N/A" /> : (
                   <div className="flex items-start justify-end gap-1">
                     <span>
-                      <span className={clsx("block", !compact && "text-base font-semibold")}>{money.fmtUsd(holding.gainUsd)}</span>
+                      <span className="block text-base font-semibold">{money.fmtUsd(holding.gainUsd)}</span>
                       <span className="block text-xs">{formatPercent(holding.gainPercent)}</span>
                     </span>
                     {holding.gainEstimated && (
@@ -4848,44 +4627,14 @@ function HoldingsTable({
                   </div>
                 )}
               </td>
-            );
-
-            return (
-            <Fragment key={holding.id}>
-            <tr key={holding.id} className="border-t border-line transition hover:bg-white/5">
-              <td className="px-4 py-4">
-                <div className="flex items-center gap-2">
-                  {hasSources && (
-                    <button
-                      aria-label={isExpanded ? "Collapse sources" : "Expand sources"}
-                      className="focus-ring rounded-full p-1 text-titanium transition hover:bg-white/10 hover:text-ink"
-                      onClick={() => setExpanded((current) => toggleExpanded(current, sourceKey))}
-                      type="button"
-                    >
-                      <ChevronDown className={clsx("transition", isExpanded && "rotate-180")} size={15} />
-                    </button>
-                  )}
-                  <div className="text-left">
-                    <span className="block font-semibold text-ink">{holding.symbol}</span>
-                    <span className="block text-xs text-titanium">{holding.name}</span>
-                  </div>
-                </div>
+              <td className="whitespace-nowrap px-4 py-4 text-right text-ink">
+                <CurrentPriceValue holding={holding} unavailableLabel={t.priceUnavailable} />
               </td>
-              {compact && <td className="px-4 py-4">
-                <span className="inline-flex whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-titanium">
-                  {t[holding.asset_type]}
-                </span>
-              </td>}
-                <>
-                  {compact && averageCostCell}
-                  {netGainCell}
-                  {currentPriceCell}
-                  {!compact && <>
-                    <td className="whitespace-nowrap px-4 py-4 text-right text-ink">{formatHoldingQuantity(holding.quantity, holding.asset_type, locale)}</td>
-                    {averageCostCell}
-                  </>}
-                </>
-              {!compact && <td className="px-4 py-4 text-right">
+              <td className="whitespace-nowrap px-4 py-4 text-right text-ink">{formatHoldingQuantity(holding.quantity, holding.asset_type, locale)}</td>
+              <td className="whitespace-nowrap px-4 py-4 text-right text-ink">
+                <AverageCostValue editLabel={t.averageCost} holding={holding} unknownLabel={t.costUnknown} />
+              </td>
+              <td className="px-4 py-4 text-right">
                 <div className="ml-auto inline-flex overflow-hidden rounded-xl border border-line bg-[var(--surface-muted)] shadow-sm">
                     {onSell && holding.source_kind !== "wallet" && (
                       <button
@@ -4898,7 +4647,6 @@ function HoldingsTable({
                         <TrendingDown size={14} />
                       </button>
                     )}
-                    {allowEdit && (
                       <button
                         aria-label={`${tx(locale, "Edit")} ${holding.symbol}`}
                         className={clsx("focus-ring grid h-9 w-9 place-items-center text-titanium transition hover:bg-white/10 hover:text-ink", onSell && holding.source_kind !== "wallet" && "border-l border-line")}
@@ -4908,13 +4656,9 @@ function HoldingsTable({
                       >
                         <Pencil size={14} />
                       </button>
-                    )}
                     <button
                       aria-label={`${t.delete} ${holding.symbol}`}
-                      className={clsx(
-                        "focus-ring grid h-9 w-9 place-items-center text-titanium transition hover:bg-rose/10 hover:text-rose",
-                        allowEdit && "border-l border-line",
-                      )}
+                      className="focus-ring grid h-9 w-9 place-items-center border-l border-line text-titanium transition hover:bg-rose/10 hover:text-rose"
                       onClick={() => onDelete(holding.id)}
                       title={t.delete}
                       type="button"
@@ -4922,17 +4666,9 @@ function HoldingsTable({
                       <Trash2 size={16} />
                     </button>
                 </div>
-              </td>}
+              </td>
             </tr>
-            {hasSources && isExpanded && (
-              <tr className="border-t border-line bg-white/5">
-                <td colSpan={compact ? 5 : 6} className="px-4 py-4">
-                  <SourceBreakdown sources={sources} t={t} />
-                </td>
-              </tr>
-            )}
-            </Fragment>
-          );})}
+          ))}
         </tbody>
       </table>
     </div>
@@ -5063,37 +4799,6 @@ function MetricCard({
   }
 
   return <div className={className}>{content}</div>;
-}
-
-function RankPanel({
-  holdings,
-  t,
-  title,
-}: {
-  holdings: EnrichedHolding[];
-  t: ReturnType<typeof getDictionary>;
-  title: string;
-}) {
-  const money = useMoney();
-  return (
-    <section className="glass-panel apple-card p-5">
-      <h3 className="mb-4 text-xl font-semibold text-ink">{title}</h3>
-      <div className="space-y-3">
-        {holdings.map((holding) => (
-          <div key={holding.id} className="subtle-panel apple-card-sm flex items-center justify-between p-4">
-            <div>
-              <p className="font-semibold text-ink">{holding.symbol}</p>
-              <p className="text-xs text-titanium">{t[holding.asset_type]}</p>
-            </div>
-            <div className={holding.gainPercent >= 0 ? "text-right text-mint" : "text-right text-rose"}>
-              <p className="font-semibold">{formatPercent(holding.gainPercent)}</p>
-              <p className="text-xs">{money.fmtUsd(holding.gainUsd)}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 function ChartPanel({ data }: { data: Array<{ name: string; value: number }> }) {
@@ -5309,51 +5014,6 @@ function CurrentPriceValue({
 
   const price = formatCurrentPrice(holding.quote, money);
   return price ?? <UnknownCostLabel label={unavailableLabel} />;
-}
-
-function SourceBreakdown({
-  sources,
-  t,
-}: {
-  sources: EnrichedHolding[];
-  t: ReturnType<typeof getDictionary>;
-}) {
-  return (
-    <div className="grid gap-2">
-      {sources.map((source) => (
-        <div className="grid grid-cols-2 gap-3 rounded-2xl border border-line bg-panel/70 p-3 text-sm md:grid-cols-[1.2fr_1fr_1fr_1fr]" key={source.id}>
-          <div className="min-w-0">
-            <p className="truncate font-medium text-ink">{source.source_label ?? t.manual}</p>
-            <p className="mt-1 truncate text-xs text-titanium">{source.source_kind === "wallet" ? source.source_asset_id : t.manual}</p>
-          </div>
-          <div>
-            <p className="text-xs text-titanium">{t.quantity}</p>
-            <p className="mt-1 text-ink">{source.quantity.toLocaleString("en-US", { maximumFractionDigits: 8 })}</p>
-          </div>
-          <div>
-            <p className="text-xs text-titanium">{t.currentPrice}</p>
-            <div className="mt-1 text-ink">
-              <CurrentPriceValue holding={source} unavailableLabel={t.priceUnavailable} />
-            </div>
-          </div>
-          <div>
-            <p className="text-xs text-titanium">{t.averageCost}</p>
-            <div className="mt-1 text-ink">
-              <AverageCostValue editLabel={t.averageCost} holding={source} unknownLabel={t.costUnknown} />
-            </div>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function buildSourceMap(holdings: EnrichedHolding[]) {
-  return holdings.reduce<Map<string, EnrichedHolding[]>>((acc, holding) => {
-    const key = holdingSourceKey(holding);
-    acc.set(key, [...(acc.get(key) ?? []), holding]);
-    return acc;
-  }, new Map());
 }
 
 function getCategoryLabel(categoryId: string, locale: Locale) {
@@ -5837,36 +5497,6 @@ function daysUntil(dateValue: string) {
   today.setHours(0, 0, 0, 0);
   dueDate.setHours(0, 0, 0, 0);
   return Math.ceil((dueDate.getTime() - today.getTime()) / 86_400_000);
-}
-
-function holdingSourceKey(holding: EnrichedHolding) {
-  const symbol = holding.symbol.toUpperCase();
-  return [holding.asset_type, symbol, holding.market_data_id ?? symbol].join(":");
-}
-
-function sortDashboardHoldings(holdings: EnrichedHolding[]) {
-  const assetOrder: Record<AssetType, number> = {
-    stock: 0,
-    us_stock: 1,
-    tw_stock: 2,
-    crypto: 3,
-  };
-
-  return holdings
-    .map((holding, index) => ({ holding, index }))
-    .sort((left, right) => assetOrder[left.holding.asset_type] - assetOrder[right.holding.asset_type] || left.index - right.index)
-    .map(({ holding }) => holding);
-}
-
-
-function toggleExpanded(current: Set<string>, key: string) {
-  const next = new Set(current);
-  if (next.has(key)) {
-    next.delete(key);
-  } else {
-    next.add(key);
-  }
-  return next;
 }
 
 function UnknownCostLabel({ label }: { label: string }) {

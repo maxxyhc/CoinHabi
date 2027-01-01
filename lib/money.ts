@@ -76,6 +76,13 @@ function formatPriceCurrency(value: number, currency: Currency) {
   }).format(value);
 }
 
+/** For headline figures with room to spare: $68,012 rather than $68K. */
+export function formatWholeUsd(money: MoneyFmt, valueUsd: number) {
+  const value = convertAmount(valueUsd, "USD", money.displayCurrency, money.fx);
+  if (Math.abs(value) < 1000) return money.fmtUsd(valueUsd);
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: money.displayCurrency, maximumFractionDigits: 0 }).format(value);
+}
+
 export const defaultMoney = createMoney("USD", 1 / 32);
 
 export function formatCurrencyBuckets(money: MoneyFmt, values: CurrencyBuckets) {
