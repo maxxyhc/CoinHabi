@@ -57,6 +57,17 @@ export function buildEarningsWeek(rows: EarningsRow[], weekStart: string, heldSy
   };
 }
 
+export type UpcomingEarnings = { symbol: string; date: string; hour: string; daysAway: number };
+
+/** Holdings that have yet to report, soonest first. */
+export function buildUpcomingEarnings(rows: EarningsRow[], today: string, heldSymbols: string[]): UpcomingEarnings[] {
+  const held = new Set(heldSymbols.map((symbol) => symbol.toUpperCase()));
+  return rows
+    .filter((row) => held.has(row.symbol) && row.epsActual === null && row.date >= today)
+    .map(({ symbol, date, hour }) => ({ symbol, date, hour, daysAway: Math.round((Date.parse(date) - Date.parse(today)) / 86400000) }))
+    .sort((a, b) => a.daysAway - b.daysAway);
+}
+
 export async function fetchEarningsCalendar(from: string, to: string, apiKey: string): Promise<EarningsRow[]> {
   const url = new URL("https://finnhub.io/api/v1/calendar/earnings");
   url.searchParams.set("from", from);

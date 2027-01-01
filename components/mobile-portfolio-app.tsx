@@ -605,7 +605,7 @@ function MobileHome({
 }
 
 /** Uses the calendar's due-date rules, so home and ledger always agree. */
-function upcomingPayments(today: Date, recurringExpenses: RecurringExpense[], debts: Debt[]): UpcomingPayment[] {
+export function upcomingPayments(today: Date, recurringExpenses: RecurringExpense[], debts: Debt[]): UpcomingPayment[] {
   const days = Array.from({ length: 30 }, (_, index) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + index));
   const schedule = buildMobileScheduleMap(days, recurringExpenses, debts);
   const payments = days.flatMap((date, daysAway) => {
@@ -712,7 +712,7 @@ function MobileHoldings({
   );
 }
 
-const moneyLeftCopy: Record<Locale, { left: string; over: string; income: string; budget: string; tapForHistory: string }> = {
+export const moneyLeftCopy: Record<Locale, { left: string; over: string; income: string; budget: string; tapForHistory: string }> = {
   en: { left: "Left to spend", over: "Overspent", income: "Of income", budget: "Of budget", tapForHistory: "View entries" },
   es: { left: "Disponible este mes", over: "Exceso de gasto", income: "De ingresos", budget: "Del presupuesto", tapForHistory: "Ver registros" },
   ja: { left: "今月使える残り", over: "使いすぎ", income: "収入", budget: "予算", tapForHistory: "明細を見る" },

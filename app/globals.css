@@ -466,6 +466,47 @@ input[type="checkbox"] {
   content: ""; position: absolute; inset: 7px 10px auto; border-top: 1.5px dashed rgb(240 215 140 / .5);
 }
 
+/* Desktop home: the same wallet laid open, cards on the left and the picked one on the right. */
+.open-wallet {
+  --ink: 255 247 224; --titanium: 240 224 184; --panel: 56 41 12; --line: 122 96 44;
+  --mint: 134 239 172; --mint-text: 134 239 172; --rose: 254 180 180;
+  position: relative; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); border-radius: 34px; color: #fff7e0;
+  background: linear-gradient(90deg, #7b5d23, #57420f 38.6%, #2f2208 40%, #64491a 41%, #3b2c0d);
+  box-shadow: 0 22px 46px rgb(60 42 8 / .3), inset 0 1px 0 rgb(255 255 255 / .25);
+}
+.open-wallet::before {
+  content: ""; position: absolute; inset: 9px; border-radius: 26px; pointer-events: none;
+  border: 1.5px dashed rgb(240 215 140 / .36);
+}
+/* The right padding is the room a picked card slides into. */
+.open-wallet__stack { margin: 22px -28px 0 0; padding-right: 28px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(240 215 140 / .5) transparent; }
+.open-wallet__card {
+  position: absolute; left: 0; display: flex; width: calc(100% - 32px); align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 13px 18px; border-radius: 18px; color: #fff; text-align: left;
+  box-shadow: 0 -4px 14px rgb(0 0 0 / .25), inset 0 1px 0 rgb(255 255 255 / .34);
+  transition: transform 450ms cubic-bezier(.22, 1, .36, 1);
+}
+.open-wallet__card:hover { transform: translateX(8px); }
+.open-wallet__card[aria-pressed="true"] { transform: translateX(32px); }
+.open-wallet__card:focus-visible { outline: 3px solid #fff; outline-offset: -4px; }
+.open-wallet__pulled {
+  --ink: 255 255 255; --titanium: 255 255 255; --mint: 213 255 226; --rose: 255 224 224;
+  height: 100%; padding: 22px; border-radius: 22px; color: #fff;
+  box-shadow: 0 12px 30px rgb(0 0 0 / .3), inset 0 1px 0 rgb(255 255 255 / .34);
+  animation: open-wallet-pull 450ms cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes open-wallet-pull { from { transform: translateX(-26px); opacity: .3; } }
+@media (prefers-reduced-motion: reduce) {
+  .open-wallet__card { transition: none; }
+  .open-wallet__pulled { animation: none; }
+}
+
+/* Below the wallet: no cards, only hairlines between columns. */
+.home-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 8px; }
+.home-columns > * + * { margin-left: 28px; padding-left: 28px; border-left: 1px solid rgb(var(--line)); }
+@media (min-width: 1280px) { .home-columns { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; } }
+@media (max-width: 1279px) { .home-columns > :nth-child(3) { grid-column: 1 / -1; margin: 24px 0 0; padding: 20px 0 0; border-top: 1px solid rgb(var(--line)); border-left: 0; } }
+
 /* Holdings wheel: coins on a rim, the one at the top is selected. */
 .holding-wheel { position: relative; height: 246px; margin-inline: -16px; overflow: hidden; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .holding-wheel::before {
