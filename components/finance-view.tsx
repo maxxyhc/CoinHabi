@@ -68,6 +68,12 @@ export function FinanceView({ debts, holdings, locale, recurringExpenses, transa
   );
 }
 
+export function groupLabel(group: string, locale: Locale) {
+  const c = financeCopy[locale];
+  if (group === OTHERS) return c.others;
+  return (billGroups as readonly string[]).includes(group) ? c.groups[group as (typeof billGroups)[number]] : expenseCategoryLabel(group, locale);
+}
+
 const point = (radius: number, angle: number) => `${(400 + Math.sin(angle) * radius).toFixed(1)} ${(400 - Math.cos(angle) * radius).toFixed(1)}`;
 const wedge = (from: number, to: number, start: number, end: number) =>
   `M${point(from, start)}L${point(to, start)}A${to} ${to} 0 0 1 ${point(to, end)}L${point(from, end)}A${from} ${from} 0 0 0 ${point(from, start)}Z`;
@@ -87,13 +93,10 @@ function YearRing({ holdings, locale, months: year, owed }: { holdings: Enriched
   const longest = Math.max(...months.filter((item) => item.recorded).map((item) => Math.max(item.income, item.out)), 1);
   const radius = (value: number) => 112 + (value / longest) * 246;
   const step = Math.PI / 6;
-  const label = (group: string) => group === OTHERS ? c.others
-    : (billGroups as readonly string[]).includes(group) ? c.groups[group as (typeof billGroups)[number]]
-    : expenseCategoryLabel(group, locale);
   const rows = groups.map((group, index) => ({
     color: groupInks[index],
     group,
-    name: label(group),
+    name: groupLabel(group, locale),
     spent: month.spent[group] ?? 0,
     // Bills are fixed or yearly, so "more than usual" says nothing about them.
     usual: group.startsWith("bill:") ? null : usualSpending(months, group, month.key),
@@ -295,7 +298,7 @@ function Runway({ cost, holdings, locale }: { cost: ReturnType<typeof monthlyNee
 }
 
 /** The six largest groups of the year keep their own colour; the rest become one. */
-function mergeSmallGroups(months: FinanceMonth[]) {
+export function mergeSmallGroups(months: FinanceMonth[]) {
   const totals = new Map<string, number>();
   for (const month of months) {
     if (!month.recorded) continue;

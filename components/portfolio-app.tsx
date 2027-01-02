@@ -1,78 +1,50 @@
 "use client";
 
 import { queueFlowActivity } from "@/lib/flow-activity";
-import { CashflowFlow } from "@/components/cashflow-flow";
+import { ChartsView } from "@/components/charts-view";
+import { CashRiver } from "@/components/cash-river";
+import { Envelopes } from "@/components/envelopes";
+import type { BudgetItem } from "@/lib/envelopes";
 import { DeskStyleSwitch, LedgerDesk } from "@/components/ledger-desk";
 import { deskCopy, deskStyles, type DeskStyle } from "@/lib/ledger-desk-copy";
 import { financialCopy } from "@/components/financial-summary-copy";
 import { FxStatus, fxCopy } from "@/components/fx-status";
 import { FX_CACHE_KEY, parseFxCache } from "@/lib/market/fx";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
   CalendarDays,
-  Car,
   ChevronRight,
   CircleDollarSign,
-  Ellipsis,
-  Gamepad2,
-  Gift,
-  GraduationCap,
-  HandCoins,
-  HeartPulse,
-  House,
   LineChart as LineChartIcon,
   Languages,
   LayoutDashboard,
   ListChecks,
   LogOut,
-  Plus,
   ReceiptText,
   RefreshCw,
   Settings,
-  ShoppingBag,
-  Trash2,
-  TrendingUp,
-  Utensils,
   WalletCards,
-  BriefcaseBusiness,
-  X,
 } from "lucide-react";
 import { SettingsPage } from "@/components/settings-page";
-import {
-  Bar,
-  BarChart,
-  Cell,
-  CartesianGrid,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import clsx from "clsx";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { HoldingsRecord, localToday } from "@/components/holdings-record";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { MobilePortfolioApp } from "@/components/mobile-portfolio-app";
-import { GainCoverageWarning } from "@/components/gain-coverage-warning";
 import { StampAlbum } from "@/components/stamp-album";
 import { FinanceView } from "@/components/finance-view";
 import { HealthReport } from "@/components/health-report";
 import { EarningsCalendar } from "@/components/earnings-calendar";
 import { DesktopHome } from "@/components/desktop-home";
-import { InfoTip } from "@/components/info-tip";
 import {
   getQuantityDecreaseHelp,
 } from "@/components/investment-ledger";
-import { MoneyProvider, useMoney } from "@/components/money-context";
-import { LedgerCurrencySelect, SaveToast } from "@/components/ledger-ui";
-import { createLedgerMoney, createMoney, formatCurrencyBuckets, type MoneyFmt } from "@/lib/money";
+import { MoneyProvider } from "@/components/money-context";
+import { SaveToast } from "@/components/ledger-ui";
+import { createLedgerMoney, createMoney, type MoneyFmt } from "@/lib/money";
 import { createDemoData } from "@/lib/demo-data";
 import { BiometricLock } from "@/components/biometric-lock";
 import { authenticate, isBiometricAvailable, isNativePlatform } from "@/lib/biometric";
@@ -81,27 +53,18 @@ import { requestNotificationPermission, syncCardReminders } from "@/lib/notifica
 import { hapticSuccess, tapMedium } from "@/lib/haptics";
 import {
   aggregateHoldingsForOverview,
-  currencyAmountToUsd,
-  currencyBucketTotal,
   currencySymbols,
-  emptyCurrencyBuckets,
   enrichHoldings,
-  getMonthlyCashflowOverview,
   getInvestmentPerformance,
   getPortfolioTotals,
-  isSameMonth,
-  parseDateOnly,
   resolveAssetType,
   resolveGainCalculationMode,
-  type CurrencyBuckets,
-  type CurrencyFxInput,
-  type MonthlyCashflowOverview,
 } from "@/lib/calculations";
 import { localDateKey } from "@/lib/payment-schedule";
 import { AppLoader } from "@/components/app-loader";
 import { getDictionary, isLocale, localeNames, localeOrder, tx } from "@/lib/i18n";
 import { supportedCurrencies, totalBudgetCategory } from "@/lib/types";
-import type { CashflowTransaction, CashflowTransactionInput, CashflowType, Currency, Debt, DebtInput, EnrichedHolding, Holding, HoldingInput, InvestmentSaleInput, InvestmentTransaction, Locale, MarketResponse, MonthlyBudget, MonthlyBudgetInput, RecurringExpense, RecurringExpenseInput } from "@/lib/types";
+import type { CashflowTransaction, CashflowTransactionInput, CashflowType, Currency, Debt, DebtInput, EnrichedHolding, Holding, HoldingInput, InvestmentSaleInput, InvestmentTransaction, Locale, MarketResponse, MonthlyBudget, RecurringExpense, RecurringExpenseInput } from "@/lib/types";
 
 type Tab = "dashboard" | "holdings" | "quantities" | "cashflow" | "financialHealth" | "charts" | "analysis" | "earnings" | "settings";
 
@@ -165,15 +128,6 @@ const emptyDebtForm: DebtInput = {
   notes: "",
 };
 
-const emptyBudgetForm: MonthlyBudgetInput = {
-  month: new Date().toISOString().slice(0, 7),
-  category: "total",
-  amount: "",
-  currency: "USD",
-  notes: "",
-};
-
-
 const cashflowCategories: Record<CashflowType, Array<{ id: string; en: string; zh: string }>> = {
   income: [
     { id: "salary", en: "Salary", zh: "薪資" },
@@ -194,43 +148,6 @@ const cashflowCategories: Record<CashflowType, Array<{ id: string; en: string; z
     { id: "other_expense", en: "Other expense", zh: "其他支出" },
   ],
 };
-
-const cashflowCategoryIcons = {
-  bonus: Gift,
-  education: GraduationCap,
-  entertainment: Gamepad2,
-  food: Utensils,
-  health: HeartPulse,
-  housing: House,
-  investment: TrendingUp,
-  investment_income: TrendingUp,
-  other_expense: Ellipsis,
-  other_income: Ellipsis,
-  salary: BriefcaseBusiness,
-  shopping: ShoppingBag,
-  side_income: HandCoins,
-  transport: Car,
-};
-
-const chartColors = [
-  "rgb(var(--blue))",
-  "rgb(var(--mint))",
-  "rgb(var(--amber))",
-  "rgb(var(--rose))",
-  "rgb(var(--ink))",
-  "rgb(var(--titanium))",
-];
-
-function sanitizeNumericInput(value: string, allowDecimal: boolean) {
-  const normalized = value.replace(/,/g, "").trim();
-  const pattern = allowDecimal ? /^\d*(?:\.\d*)?$/ : /^\d*$/;
-  if (!pattern.test(normalized)) return null;
-  if (normalized === "") return "";
-
-  const [integerPart, decimalPart] = normalized.split(".");
-  const trimmedInteger = integerPart.replace(/^0+(?=\d)/, "") || "0";
-  return decimalPart === undefined ? trimmedInteger : `${trimmedInteger}.${decimalPart}`;
-}
 
 function normalizePaymentMethod(value: string | null | undefined) {
   const normalized = value?.trim().toLowerCase() ?? "";
@@ -266,12 +183,10 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
   const [cashflowForm, setCashflowForm] = useState<CashflowTransactionInput>(emptyCashflowForm);
   const [recurringForm, setRecurringForm] = useState<RecurringExpenseInput>(emptyRecurringForm);
   const [debtForm, setDebtForm] = useState<DebtInput>(emptyDebtForm);
-  const [budgetForm, setBudgetForm] = useState<MonthlyBudgetInput>(emptyBudgetForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingCashflowId, setEditingCashflowId] = useState<string | null>(null);
   const [editingRecurringId, setEditingRecurringId] = useState<string | null>(null);
   const [editingDebtId, setEditingDebtId] = useState<string | null>(null);
-  const [editingBudgetId, setEditingBudgetId] = useState<string | null>(null);
   const [sellingHolding, setSellingHolding] = useState<EnrichedHolding | null>(null);
   const [portfolioName, setPortfolioName] = useState("");
   const [displayCurrency, setDisplayCurrency] = useState<Currency>("USD");
@@ -334,8 +249,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     if (!editingCashflowId) setCashflowForm((current) => ({ ...current, currency: nextCurrency }));
     if (!editingRecurringId) setRecurringForm((current) => ({ ...current, currency: nextCurrency }));
     if (!editingDebtId) setDebtForm((current) => ({ ...current, currency: nextCurrency }));
-    if (!editingBudgetId) setBudgetForm((current) => ({ ...current, currency: nextCurrency }));
-  }, [editingBudgetId, editingCashflowId, editingDebtId, editingRecurringId]);
+  }, [editingCashflowId, editingDebtId, editingRecurringId]);
 
   const applyDefaultFormCurrencyRef = useRef(applyDefaultFormCurrency);
   applyDefaultFormCurrencyRef.current = applyDefaultFormCurrency;
@@ -716,13 +630,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     }));
   }
 
-  function updateBudgetForm<K extends keyof MonthlyBudgetInput>(key: K, value: MonthlyBudgetInput[K]) {
-    setBudgetForm((current) => ({
-      ...current,
-      [key]: value,
-    }));
-  }
-
   function startEdit(holding: Holding) {
     setEditingId(holding.id);
     setForm({
@@ -798,18 +705,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     setActiveTab("cashflow");
   }
 
-  function startEditBudget(budget: MonthlyBudget) {
-    setEditingBudgetId(budget.id);
-    setBudgetForm({
-      month: budget.month.slice(0, 7),
-      category: budget.category,
-      amount: String(budget.amount),
-      currency: budget.currency,
-      notes: budget.notes ?? "",
-    });
-    setActiveTab("cashflow");
-  }
-
   function resetForm() {
     setError("");
     setEditingId(null);
@@ -841,16 +736,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       ...emptyDebtForm,
       currency: ledgerCurrency,
       next_payment_date: new Date().toISOString().slice(0, 10),
-    });
-  }
-
-  function resetBudgetForm() {
-    setEditingBudgetId(null);
-    setBudgetForm({
-      ...emptyBudgetForm,
-      category: totalBudgetCategory,
-      currency: ledgerCurrency,
-      month: new Date().toISOString().slice(0, 7),
     });
   }
 
@@ -1336,46 +1221,34 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     return true;
   }
 
-  async function saveMonthlyBudget(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  /** Sets each category's budget for the month, replacing one kept in another currency. */
+  async function saveBudgets(month: string, items: BudgetItem[]): Promise<boolean> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Changes are not saved."));
-      return;
+      return false;
     }
     if (!supabase || !userId) {
       setError("Supabase is not ready.");
-      return;
+      return false;
     }
-
-    const amount = Number(budgetForm.amount || 0);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setError(tx(locale, "Budget amount must be greater than 0."));
-      return;
-    }
-
-    const payload = {
-      user_id: userId,
-      month: `${budgetForm.month}-01`,
-      category: budgetForm.category,
-      amount,
-      currency: budgetForm.currency,
-      notes: budgetForm.notes.trim() || null,
-    };
-
-    const query = editingBudgetId
-      ? supabase.from("monthly_budgets").update(payload).eq("id", editingBudgetId)
-      : supabase.from("monthly_budgets").upsert(payload, { onConflict: "user_id,month,category,currency" });
-
-    const { error: saveError } = await query;
+    const { error: saveError } = await supabase.from("monthly_budgets").upsert(
+      items.map((item) => ({ ...item, user_id: userId, month: `${month}-01` })),
+      { onConflict: "user_id,month,category,currency" },
+    );
     if (saveError) {
-      setError(saveError.message.includes("monthly_budgets")
-        ? "Please run supabase/migrations/0011_multi_currency_total_budget.sql in Supabase SQL Editor."
-        : saveError.message);
-      return;
+      setError(saveError.message);
+      return false;
     }
-
-    resetBudgetForm();
+    const replaced = monthlyBudgets.filter((budget) => budget.month.slice(0, 7) === month
+      && items.some((item) => item.category === budget.category)
+      && !items.some((item) => item.category === budget.category && item.currency === budget.currency));
+    if (replaced.length) {
+      const { error: cleanError } = await supabase.from("monthly_budgets").delete().in("id", replaced.map((budget) => budget.id));
+      if (cleanError) setError(cleanError.message);
+    }
+    setNotice(savedNotice(locale, "updated"));
     await loadHoldings();
+    return true;
   }
 
   async function deleteHolding(id: string) {
@@ -1473,21 +1346,21 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     await loadHoldings();
   }
 
-  async function deleteMonthlyBudget(id: string) {
+  async function removeBudget(month: string, category: string): Promise<boolean> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Nothing was deleted."));
-      return;
+      return false;
     }
-    if (!supabase) {
-      return;
-    }
-    const { error: deleteError } = await supabase.from("monthly_budgets").delete().eq("id", id);
+    if (!supabase) return false;
+    const ids = monthlyBudgets.filter((budget) => budget.month.slice(0, 7) === month && budget.category === category).map((budget) => budget.id);
+    const { error: deleteError } = await supabase.from("monthly_budgets").delete().in("id", ids);
     if (deleteError) {
       setError(deleteError.message);
-      return;
+      return false;
     }
-    if (editingBudgetId === id) resetBudgetForm();
+    setNotice(savedNotice(locale, "deleted"));
     await loadHoldings();
+    return true;
   }
 
   async function signOut() {
@@ -1738,8 +1611,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
               saving={savingCashflow}
               ledgerCurrency={ledgerCurrency}
               onLedgerCurrencyChange={changeLedgerCurrency}
-              budgetEditingId={editingBudgetId}
-              budgetForm={budgetForm}
               budgets={monthlyBudgets}
               debts={debts}
               editingId={editingCashflowId}
@@ -1748,18 +1619,15 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
               recurringExpenses={recurringExpenses}
               transactions={cashflowTransactions}
               onDelete={deleteCashflowTransaction}
-              onDeleteBudget={deleteMonthlyBudget}
+              onRemoveBudget={removeBudget}
               onDeleteDebt={deleteDebt}
               onEdit={startEditCashflow}
-              onEditBudget={startEditBudget}
               onDeleteRecurring={deleteRecurringExpense}
               onReset={resetCashflowForm}
-              onResetBudget={resetBudgetForm}
               onSave={saveCashflowTransaction}
-              onSaveBudget={saveMonthlyBudget}
+              onSaveBudgets={saveBudgets}
               onSaveDebt={saveDebtRecord}
               onSaveRecurring={saveRecurringRecord}
-              onUpdateBudgetForm={updateBudgetForm}
               onUpdateForm={updateCashflowForm}
             />
             </MoneyProvider>
@@ -1772,12 +1640,10 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           {activeTab === "charts" && (
             <ChartsView
               debts={debts}
-              enriched={enriched}
+              invested={totals.totalValue}
               locale={locale}
               recurringExpenses={recurringExpenses}
-              totals={totals}
               transactions={cashflowTransactions}
-              twdToUsd={market?.fx ?? 1 / 32}
             />
           )}
 
@@ -1897,199 +1763,11 @@ function Header({
   );
 }
 
-function ChartsView({
-  debts,
-  enriched,
-  locale,
-  recurringExpenses,
-  totals,
-  transactions,
-  twdToUsd,
-}: {
-  debts: Debt[];
-  enriched: EnrichedHolding[];
-  locale: Locale;
-  recurringExpenses: RecurringExpense[];
-  totals: ReturnType<typeof getPortfolioTotals>;
-  transactions: CashflowTransaction[];
-  twdToUsd: CurrencyFxInput;
-}) {
-  const zh = locale === "zh";
-  const monthlyCashflow = useMemo(() => getMonthlyCashflowChartData(transactions, twdToUsd, locale), [locale, transactions, twdToUsd]);
-  const expenseCategoryData = useMemo(() => getExpenseCategoryChartData(transactions, twdToUsd, locale), [locale, transactions, twdToUsd]);
-  const fixedExpenseTrend = useMemo(() => getFixedExpenseTrendData(recurringExpenses, twdToUsd, locale), [locale, recurringExpenses, twdToUsd]);
-  const subscriptionAnnualized = useMemo(() => getSubscriptionAnnualizedData(recurringExpenses, twdToUsd), [recurringExpenses, twdToUsd]);
-  const debtDecline = useMemo(() => getDebtDeclineData(debts, twdToUsd, locale), [debts, locale, twdToUsd]);
-  const netWorthTrend = useMemo(() => getNetWorthTrendData(transactions, totals.totalValue - getDebtPrincipalUsd(debts, twdToUsd), twdToUsd, locale), [debts, locale, totals.totalValue, transactions, twdToUsd]);
-
-  return (
-    <div className="space-y-5">
-      <section className="glass-panel apple-card p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-titanium">{tx(locale, "Visual overview of cashflow, recurring costs, debt, and portfolio data")}</p>
-            <h3 className="mt-2 text-3xl font-semibold tracking-[-0.045em] text-ink">{tx(locale, "Charts")}</h3>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-titanium">
-              {zh
-                ? "圖表使用目前已輸入的資料與現有匯率換算成 USD。淨資產趨勢是依記帳現金流回推的估算，不是完整歷史價格快照。"
-                : "Charts use your current data and FX rate normalized to USD. Net worth trend is cashflow-based estimated history, not a full historical price snapshot."}
-            </p>
-          </div>
-          <span className="rounded-full bg-white/10 px-3 py-2 text-xs font-medium text-titanium">
-            {zh ? `${enriched.length} 筆資產資料` : `${enriched.length} holding rows`}
-          </span>
-        </div>
-      </section>
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <ChartCard title={tx(locale, "Monthly income vs expense")} subtitle={tx(locale, "Grouped by transaction date for the last 6 months.")} isEmpty={!monthlyCashflow.some((item) => item.income || item.expense)}>
-          <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={monthlyCashflow}>
-              <CartesianGrid stroke="rgba(148, 163, 184, 0.22)" vertical={false} />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} />
-              <YAxis tickFormatter={(value) => compactUsd(Number(value))} tickLine={false} axisLine={false} width={54} />
-              <Tooltip content={<MoneyTooltip />} />
-              <Bar dataKey="income" name={tx(locale, "Income")} fill="rgb(var(--mint))" radius={[8, 8, 0, 0]} />
-              <Bar dataKey="expense" name={tx(locale, "Expense")} fill="rgb(var(--rose))" radius={[8, 8, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title={tx(locale, "Expense category pie")} subtitle={tx(locale, "Shows this month's expense mix by category.")} isEmpty={!expenseCategoryData.length}>
-          <ResponsiveContainer width="100%" height={280}>
-            <PieChart>
-              <Pie data={expenseCategoryData} dataKey="value" innerRadius={62} outerRadius={106} paddingAngle={4}>
-                {expenseCategoryData.map((entry, index) => (
-                  <Cell key={entry.name} fill={chartColors[index % chartColors.length]} />
-                ))}
-              </Pie>
-              <Tooltip content={<MoneyTooltip />} />
-            </PieChart>
-          </ResponsiveContainer>
-          <ChartLegend data={expenseCategoryData} />
-        </ChartCard>
-
-        <ChartCard title={tx(locale, "Fixed expense trend")} subtitle={tx(locale, "Estimated for the next 6 months from active recurring expenses.")} isEmpty={!fixedExpenseTrend.some((item) => item.value)}>
-          <ResponsiveContainer width="100%" height={280}>
-            <LineChart data={fixedExpenseTrend}>
-              <CartesianGrid stroke="rgba(148, 163, 184, 0.22)" vertical={false} />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} />
-              <YAxis tickFormatter={(value) => compactUsd(Number(value))} tickLine={false} axisLine={false} width={54} />
-              <Tooltip content={<MoneyTooltip />} />
-              <Line type="monotone" dataKey="value" name={tx(locale, "Fixed expenses")} stroke="var(--accent)" strokeWidth={3} dot={{ r: 4 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title={tx(locale, "Subscription annualized cost")} subtitle={tx(locale, "Monthly and yearly subscriptions converted to annual cost.")} isEmpty={!subscriptionAnnualized.length}>
-          <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={subscriptionAnnualized} layout="vertical" margin={{ left: 16, right: 16 }}>
-              <CartesianGrid stroke="rgba(148, 163, 184, 0.22)" horizontal={false} />
-              <XAxis type="number" tickFormatter={(value) => compactUsd(Number(value))} tickLine={false} axisLine={false} />
-              <YAxis dataKey="name" type="category" tickLine={false} axisLine={false} width={110} />
-              <Tooltip content={<MoneyTooltip />} />
-              <Bar dataKey="value" name={tx(locale, "Annualized cost")} fill="var(--accent)" radius={[0, 8, 8, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title={tx(locale, "Debt decline curve")} subtitle={tx(locale, "12-month estimate from current principal and minimum payments, excluding interest changes.")} isEmpty={!debtDecline.some((item) => item.value)}>
-          <ResponsiveContainer width="100%" height={280}>
-            <LineChart data={debtDecline}>
-              <CartesianGrid stroke="rgba(148, 163, 184, 0.22)" vertical={false} />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} />
-              <YAxis tickFormatter={(value) => compactUsd(Number(value))} tickLine={false} axisLine={false} width={54} />
-              <Tooltip content={<MoneyTooltip />} />
-              <Line type="monotone" dataKey="value" name={tx(locale, "Remaining debt")} stroke="rgb(var(--rose))" strokeWidth={3} dot={{ r: 3 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title={tx(locale, "Net worth trend")} subtitle={tx(locale, "Estimated from current net worth and the last 6 months of recorded cashflow.")} isEmpty={!netWorthTrend.some((item) => item.value)}>
-          <ResponsiveContainer width="100%" height={280}>
-            <LineChart data={netWorthTrend}>
-              <CartesianGrid stroke="rgba(148, 163, 184, 0.22)" vertical={false} />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} />
-              <YAxis tickFormatter={(value) => compactUsd(Number(value))} tickLine={false} axisLine={false} width={54} />
-              <Tooltip content={<MoneyTooltip />} />
-              <Line type="monotone" dataKey="value" name={tx(locale, "Estimated net worth")} stroke="rgb(var(--mint))" strokeWidth={3} dot={{ r: 4 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </div>
-    </div>
-  );
-}
-
-function ChartCard({
-  children,
-  isEmpty,
-  subtitle,
-  title,
-}: {
-  children: React.ReactNode;
-  isEmpty: boolean;
-  subtitle: string;
-  title: string;
-}) {
-  return (
-    <section className="glass-panel apple-card p-5 sm:p-6">
-      <div className="mb-4">
-        <h3 className="text-xl font-semibold text-ink">{title}</h3>
-        <p className="mt-1 text-sm text-titanium">{subtitle}</p>
-      </div>
-      {isEmpty ? (
-        <div className="subtle-panel apple-card-sm flex h-[280px] items-center justify-center p-6 text-center text-sm text-titanium">
-          No data yet
-        </div>
-      ) : children}
-    </section>
-  );
-}
-
-function ExpandedListModal({
-  children,
-  onClose,
-  subtitle,
-  title,
-}: {
-  children: React.ReactNode;
-  onClose: () => void;
-  subtitle: string;
-  title: string;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-sm">
-      <section className="glass-panel apple-card flex max-h-[86vh] w-full max-w-4xl flex-col p-5 shadow-2xl sm:p-6">
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div>
-            <h3 className="text-2xl font-semibold tracking-[-0.035em] text-ink">{title}</h3>
-            <p className="mt-1 text-sm text-titanium">{subtitle}</p>
-          </div>
-          <button
-            aria-label="Close"
-            className="focus-ring rounded-full border border-line p-2 text-titanium transition hover:bg-white/10 hover:text-ink"
-            onClick={onClose}
-            type="button"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          {children}
-        </div>
-      </section>
-    </div>
-  );
-}
-
 function CashflowView({
   demo,
   saving,
   ledgerCurrency,
   onLedgerCurrencyChange,
-  budgetEditingId,
-  budgetForm,
   budgets,
   debts,
   editingId,
@@ -2098,22 +1776,17 @@ function CashflowView({
   recurringExpenses,
   transactions,
   onDelete,
-  onDeleteBudget,
+  onRemoveBudget,
   onDeleteDebt,
   onEdit,
-  onEditBudget,
   onDeleteRecurring,
   onReset,
-  onResetBudget,
   onSave,
-  onSaveBudget,
+  onSaveBudgets,
   onSaveDebt,
   onSaveRecurring,
-  onUpdateBudgetForm,
   onUpdateForm,
 }: {
-  budgetEditingId: string | null;
-  budgetForm: MonthlyBudgetInput;
   budgets: MonthlyBudget[];
   debts: Debt[];
   editingId: string | null;
@@ -2122,67 +1795,23 @@ function CashflowView({
   recurringExpenses: RecurringExpense[];
   transactions: CashflowTransaction[];
   onDelete: (id: string) => void;
-  onDeleteBudget: (id: string) => void;
+  onRemoveBudget: (month: string, category: string) => Promise<boolean>;
   onDeleteDebt: (id: string) => Promise<void>;
   onEdit: (transaction: CashflowTransaction) => void;
-  onEditBudget: (budget: MonthlyBudget) => void;
   onDeleteRecurring: (id: string) => Promise<void>;
   onReset: () => void;
-  onResetBudget: () => void;
   onSave: (event: React.FormEvent<HTMLFormElement>) => Promise<boolean>;
-  onSaveBudget: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSaveBudgets: (month: string, items: BudgetItem[]) => Promise<boolean>;
   onSaveDebt: (record: DebtInput, id: string | null) => Promise<boolean>;
   onSaveRecurring: (record: RecurringExpenseInput, id: string | null) => Promise<boolean>;
-  onUpdateBudgetForm: <K extends keyof MonthlyBudgetInput>(key: K, value: MonthlyBudgetInput[K]) => void;
   onUpdateForm: <K extends keyof CashflowTransactionInput>(key: K, value: CashflowTransactionInput[K]) => void;
   demo: boolean;
   ledgerCurrency: Currency;
   onLedgerCurrencyChange: (currency: Currency) => void;
   saving: boolean;
 }) {
-  const money = useMoney();
-  const zh = locale === "zh";
   const [cashflowMode, setCashflowMode] = useState<"transactions" | "flow" | "budgets">("transactions");
   const [deskStyle, setDeskStyle] = useState<DeskStyle>(() => deskStyles.find((item) => item === window.localStorage.getItem("deskStyle")) ?? "typewriter");
-  const [overviewMode, setOverviewMode] = useState<"monthly" | "yearly">("monthly");
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState(new Date().toISOString().slice(0, 10));
-  const [expandedList, setExpandedList] = useState<"transactions" | null>(null);
-  const [transactionHistoryFilter, setTransactionHistoryFilter] = useState<"income" | "expense">("expense");
-  const monthTransactions = transactions.filter((transaction) => isSameMonth(transaction.transaction_date));
-  const selectedMonthKey = selectedCalendarDate.slice(0, 7);
-  const selectedMonthTransactions = transactions.filter((transaction) => transaction.transaction_date.slice(0, 7) === selectedMonthKey);
-  const filteredSelectedMonthTransactions = selectedMonthTransactions.filter((transaction) => {
-    return transaction.transaction_type === transactionHistoryFilter;
-  });
-  const selectedMonthLabel = formatMonthYearKey(selectedMonthKey, locale);
-  const currentMonthKey = new Date().toISOString().slice(0, 7);
-  const currentBudgets = budgets.filter((budget) => budget.month.slice(0, 7) === currentMonthKey);
-  const budgetRows = getBudgetRows(currentBudgets, monthTransactions, locale);
-  const totalBudgetRows = budgetRows.filter((row) => row.budget.category === totalBudgetCategory);
-  const categoryBudgetRows = budgetRows.filter((row) => row.budget.category !== totalBudgetCategory);
-  const summaryBudgetRows = totalBudgetRows.length ? totalBudgetRows : categoryBudgetRows;
-  const overBudgetRows = budgetRows.filter((row) => row.remaining < 0);
-  const activeRecurringExpenses = recurringExpenses.filter((expense) => expense.is_active);
-  const activeDebts = debts.filter((debt) => debt.is_active);
-  const monthlyOverview = getMonthlyCashflowOverview(monthTransactions, activeRecurringExpenses, activeDebts);
-  const yearlyOverview = getYearlyCashflowOverview(transactions, activeRecurringExpenses, activeDebts);
-  const overview = overviewMode === "monthly" ? monthlyOverview : yearlyOverview;
-  const overviewPeriodLabel = overviewMode === "monthly"
-    ? new Date().toLocaleDateString(locale === "zh" ? "zh-TW" : "en-US", { month: "long", year: "numeric" })
-    : String(new Date().getFullYear());
-  const transactionHistoryTitle = transactionHistoryFilter === "income" ? tx(locale, "Monthly income details") : tx(locale, "Monthly expense details");
-
-  function changeSelectedHistoryMonth(offset: number) {
-    const selected = parseDateOnly(selectedCalendarDate);
-    const next = new Date(selected.getFullYear(), selected.getMonth() + offset, 1);
-    setSelectedCalendarDate(toDateKey(next));
-  }
-
-  function openTransactionHistory(filter: "income" | "expense") {
-    setSelectedCalendarDate(new Date().toISOString().slice(0, 10));
-    setTransactionHistoryFilter(filter);
-    setExpandedList("transactions");
-  }
 
   return (
     <div className="space-y-5">
@@ -2205,66 +1834,16 @@ function CashflowView({
       </div>
 
       {cashflowMode === "flow" && (
-        <>
-          <section className="glass-panel apple-card p-5 sm:p-6">
-            <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h3 className="text-2xl font-semibold tracking-[-0.035em] text-ink">{overviewMode === "monthly" ? (tx(locale, "Monthly cashflow overview")) : (tx(locale, "Yearly cashflow overview"))}</h3>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  className="focus-ring h-9 rounded-full border border-line bg-panel px-3 pr-8 text-sm text-ink"
-                  value={overviewMode}
-                  onChange={(event) => setOverviewMode(event.target.value as "monthly" | "yearly")}
-                >
-                  <option value="monthly">{tx(locale, "Monthly cashflow overview")}</option>
-                  <option value="yearly">{tx(locale, "Yearly cashflow overview")}</option>
-                </select>
-                <span className="rounded-full bg-white/10 px-3 py-2 text-xs font-medium text-titanium">
-                  {overviewPeriodLabel}
-                </span>
-                <LedgerCurrencySelect locale={locale} value={ledgerCurrency} onChange={onLedgerCurrencyChange} />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
-              <MetricCard
-                actionLabel={overviewMode === "monthly" ? (tx(locale, "View monthly income details")) : undefined}
-                icon={<ReceiptText size={20} />}
-                label={overviewMode === "monthly" ? (tx(locale, "Monthly income")) : (tx(locale, "Yearly income"))}
-                onClick={overviewMode === "monthly" ? () => openTransactionHistory("income") : undefined}
-                trend={1}
-                value={formatCurrencyBuckets(money, overview.income)}
-              />
-              <MetricCard
-                actionLabel={overviewMode === "monthly" ? (tx(locale, "View monthly expense details")) : undefined}
-                icon={<ReceiptText size={20} />}
-                label={overviewMode === "monthly" ? (tx(locale, "Monthly expenses")) : (tx(locale, "Yearly expenses"))}
-                onClick={overviewMode === "monthly" ? () => openTransactionHistory("expense") : undefined}
-                trend={-1}
-                value={formatCurrencyBuckets(money, overview.expenses)}
-              />
-              <MetricCard
-                actionLabel={tx(locale, "View recurring expense details")}
-                icon={<RefreshCw size={20} />}
-                label={overviewMode === "monthly" ? (tx(locale, "Recurring")) : (tx(locale, "Annualized recurring"))}
-                onClick={() => setCashflowMode("transactions")}
-                trend={hasCurrencyValue(overview.recurring) ? -1 : undefined}
-                value={formatCurrencyBuckets(money, overview.recurring)}
-              />
-              <MetricCard
-                actionLabel={tx(locale, "View loan and debt details")}
-                icon={<Activity size={20} />}
-                label={overviewMode === "monthly" ? (tx(locale, "Debt minimums")) : (tx(locale, "Annualized debt minimums"))}
-                onClick={() => setCashflowMode("transactions")}
-                trend={hasCurrencyValue(overview.debtPayments) ? -1 : undefined}
-                value={formatCurrencyBuckets(money, overview.debtPayments)}
-              />
-              <MetricCard label={tx(locale, "Estimated leftover")} value={formatCurrencyBuckets(money, overview.leftover)} trend={currencyBucketTotal(overview.leftover)} icon={<CircleDollarSign size={20} />} />
-              <MetricCard label={tx(locale, "Fixed pressure")} value={formatPressureRatio(overview)} trend={-overview.pressureRatio} icon={<BarChart3 size={20} />} />
-            </div>
-          </section>
-          <CashflowFlow transactions={transactions} locale={locale} />
-        </>
+        <CashRiver
+          debts={debts}
+          locale={locale}
+          recurringExpenses={recurringExpenses}
+          transactions={transactions}
+          onEdit={(transaction) => {
+            onEdit(transaction);
+            setCashflowMode("transactions");
+          }}
+        />
       )}
 
       {cashflowMode === "transactions" && (
@@ -2294,261 +1873,8 @@ function CashflowView({
       )}
 
       {cashflowMode === "budgets" && (
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[420px_1fr]">
-        <section className="glass-panel apple-card p-5">
-          <div className="mb-5 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-2xl font-semibold tracking-[-0.035em] text-ink">
-                {budgetEditingId
-                  ? tx(locale, budgetForm.category === totalBudgetCategory ? "Edit total budget" : "Edit category budget")
-                  : tx(locale, budgetForm.category === totalBudgetCategory ? "Add total budget" : "Add category budget")}
-              </h3>
-              <p className="mt-1 text-sm text-titanium">
-                {tx(locale, budgetForm.category === totalBudgetCategory
-                  ? "Set one total budget and compare it with this month's expenses."
-                  : "Set a limit for one spending category.")}
-              </p>
-            </div>
-            {budgetEditingId && (
-              <button className="focus-ring rounded-full border border-line px-3 py-2 text-xs text-titanium hover:text-ink" onClick={onResetBudget} type="button">
-                {tx(locale, "Cancel edit")}
-              </button>
-            )}
-          </div>
-
-          <form className="space-y-4" onSubmit={onSaveBudget}>
-            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-[var(--surface-muted)] p-1.5" role="group" aria-label={tx(locale, "Budget mode")}>
-              <button
-                className={clsx(
-                  "focus-ring min-h-11 rounded-xl px-3 text-sm font-semibold transition",
-                  budgetForm.category === totalBudgetCategory ? "bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm" : "text-titanium hover:bg-panel hover:text-ink",
-                )}
-                onClick={() => onUpdateBudgetForm("category", totalBudgetCategory)}
-                type="button"
-              >
-                {tx(locale, "Total budget")}
-              </button>
-              <button
-                className={clsx(
-                  "focus-ring min-h-11 rounded-xl px-3 text-sm font-semibold transition",
-                  budgetForm.category !== totalBudgetCategory ? "bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm" : "text-titanium hover:bg-panel hover:text-ink",
-                )}
-                onClick={() => onUpdateBudgetForm("category", cashflowCategories.expense[0].id)}
-                type="button"
-              >
-                {tx(locale, "Category budget")}
-              </button>
-            </div>
-
-            <Field label={tx(locale, "Month")}>
-              <input className="input-control focus-ring w-full px-3 text-ink" type="month" value={budgetForm.month} onChange={(event) => onUpdateBudgetForm("month", event.target.value)} required />
-            </Field>
-
-            {budgetForm.category !== totalBudgetCategory && (
-              <Field label={tx(locale, "Category")}>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
-                  {cashflowCategories.expense.map((category) => {
-                    const CategoryIcon = cashflowCategoryIcons[category.id as keyof typeof cashflowCategoryIcons] ?? Ellipsis;
-                    const active = budgetForm.category === category.id;
-                    return (
-                      <button
-                        aria-pressed={active}
-                        className={clsx(
-                          "focus-ring flex min-h-[76px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3 text-center text-xs font-medium transition duration-200 xl:min-h-[82px]",
-                          active
-                            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-ink shadow-sm"
-                            : "border-line bg-[var(--surface-muted)] text-titanium hover:-translate-y-0.5 hover:border-[var(--accent)] hover:bg-panel hover:text-ink",
-                        )}
-                        key={category.id}
-                        onClick={() => onUpdateBudgetForm("category", category.id)}
-                        type="button"
-                      >
-                        <CategoryIcon className={active ? "text-[var(--accent)]" : ""} size={19} />
-                        <span>{getCategoryLabel(category.id, locale)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </Field>
-            )}
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={`${tx(locale, "Budget amount")} · ${budgetForm.currency}`}>
-                <NumericInput value={budgetForm.amount} onChange={(value) => onUpdateBudgetForm("amount", value)} />
-              </Field>
-            </div>
-
-            <Field label={tx(locale, "Notes")}>
-              <textarea
-                className="input-control focus-ring min-h-24 w-full resize-none px-3 py-3 text-ink"
-                placeholder={tx(locale, "Optional")}
-                value={budgetForm.notes}
-                onChange={(event) => onUpdateBudgetForm("notes", event.target.value)}
-              />
-            </Field>
-
-            <button className="primary-button focus-ring flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-4 font-medium" type="submit">
-              <Plus size={17} />
-              {budgetEditingId
-                ? tx(locale, budgetForm.category === totalBudgetCategory ? "Update total budget" : "Update category budget")
-                : tx(locale, budgetForm.category === totalBudgetCategory ? "Save total budget" : "Save category budget")}
-            </button>
-          </form>
-        </section>
-
-        <section className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <MetricCard label={tx(locale, "Monthly budget")} value={formatBudgetLimitTotal(summaryBudgetRows, money)} icon={<ReceiptText size={20} />} />
-            <MetricCard label={tx(locale, "Spent")} value={formatBudgetSpentTotal(summaryBudgetRows, money)} trend={summaryBudgetRows.length ? -1 : undefined} icon={<Activity size={20} />} />
-            <MetricCard label={tx(locale, "Over budget")} value={String(overBudgetRows.length)} trend={overBudgetRows.length ? -1 : undefined} icon={<ListChecks size={20} />} />
-          </div>
-
-          <section className="glass-panel apple-card p-5">
-            <div className="mb-5">
-              <h3 className="text-xl font-semibold text-ink">{tx(locale, "Total budget")}</h3>
-              <p className="mt-1 text-sm text-titanium">{tx(locale, "Showing this month's total budget. Click the item to edit.")}</p>
-            </div>
-
-            {!totalBudgetRows.length ? (
-              <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">
-                {tx(locale, "Add a total budget to see spending, remaining amount, and over-budget status.")}
-              </div>
-            ) : (
-              <BudgetRowsList rows={totalBudgetRows} locale={locale} money={money} onDelete={onDeleteBudget} onEdit={onEditBudget} type="total" />
-            )}
-          </section>
-
-          <section className="glass-panel apple-card p-5">
-            <div className="mb-5">
-              <h3 className="text-xl font-semibold text-ink">{tx(locale, "Category budgets")}</h3>
-              <p className="mt-1 text-sm text-titanium">{tx(locale, "Showing this month's category budgets. Click an item to edit.")}</p>
-            </div>
-
-            {!categoryBudgetRows.length ? (
-              <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">
-                {tx(locale, "Add a category budget to track category spending.")}
-              </div>
-            ) : (
-              <BudgetRowsList rows={categoryBudgetRows} locale={locale} money={money} onDelete={onDeleteBudget} onEdit={onEditBudget} type="category" />
-            )}
-          </section>
-        </section>
-      </div>
+        <Envelopes budgets={budgets} demo={demo} ledgerCurrency={ledgerCurrency} locale={locale} transactions={transactions} onRemove={onRemoveBudget} onSave={onSaveBudgets} />
       )}
-
-      {expandedList === "transactions" && (
-        <ExpandedListModal
-          title={transactionHistoryTitle}
-          subtitle={zh ? `${selectedMonthLabel}，共 ${filteredSelectedMonthTransactions.length} 筆` : `${selectedMonthLabel}, ${filteredSelectedMonthTransactions.length} records`}
-          onClose={() => setExpandedList(null)}
-        >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <button className="focus-ring rounded-full border border-line px-3 py-2 text-sm text-titanium hover:text-ink" onClick={() => changeSelectedHistoryMonth(-1)} type="button">
-              {tx(locale, "Prev month")}
-            </button>
-            <p className="font-semibold text-ink">{selectedMonthLabel}</p>
-            <button className="focus-ring rounded-full border border-line px-3 py-2 text-sm text-titanium hover:text-ink" onClick={() => changeSelectedHistoryMonth(1)} type="button">
-              {tx(locale, "Next month")}
-            </button>
-          </div>
-          {!filteredSelectedMonthTransactions.length ? (
-            <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">
-              {tx(locale, "There are no matching records.")}
-            </div>
-          ) : (
-            <div className="grid gap-3">
-              {filteredSelectedMonthTransactions.map((transaction) => (
-                <article className="subtle-panel apple-card-sm p-4" key={transaction.id}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <button className="text-left" onClick={() => {
-                      onEdit(transaction);
-                      setExpandedList(null);
-                      setCashflowMode("transactions");
-                    }} type="button">
-                      <span className="block font-semibold text-ink">{transaction.description}</span>
-                      <span className="mt-1 block text-xs text-titanium">{formatDateOnly(transaction.transaction_date, locale)} · {getCategoryLabel(transaction.category, locale)}</span>
-                      {transaction.notes && <span className="mt-1 block text-xs text-titanium">{transaction.notes}</span>}
-                    </button>
-                    <span className={clsx("font-semibold", transaction.transaction_type === "income" ? "text-mint" : "text-rose")}>
-                      {transaction.transaction_type === "income" ? "+" : "-"}{money.fmtAmountFull(transaction.amount, transaction.currency)}
-                    </span>
-                  </div>
-                  <div className="mt-3 flex justify-end">
-                    <button
-                      aria-label={zh ? `刪除 ${transaction.description}` : `Delete ${transaction.description}`}
-                      className="focus-ring rounded-xl border border-line p-2 text-titanium transition hover:bg-rose/10 hover:text-rose"
-                      onClick={() => onDelete(transaction.id)}
-                      type="button"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </ExpandedListModal>
-      )}
-
-    </div>
-  );
-}
-
-function BudgetRowsList({
-  rows,
-  locale,
-  money,
-  onDelete,
-  onEdit,
-  type,
-}: {
-  rows: BudgetRow[];
-  locale: Locale;
-  money: MoneyFmt;
-  onDelete: (id: string) => void;
-  onEdit: (budget: MonthlyBudget) => void;
-  type: "total" | "category";
-}) {
-  const deleteLabel = type === "total" ? tx(locale, "Delete total budget") : tx(locale, "Delete category budget");
-
-  return (
-    <div className="grid gap-3">
-      {rows.map((row) => (
-        <article className="subtle-panel apple-card-sm p-4" key={row.budget.id}>
-          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-            <button className="text-left" onClick={() => onEdit(row.budget)} type="button">
-              <span className="block font-semibold text-ink">
-                {type === "total" ? tx(locale, "Total budget") : getCategoryLabel(row.budget.category, locale)}
-              </span>
-              <span className="mt-1 block text-xs text-titanium">{formatDateOnly(row.budget.month, locale)} · {row.budget.currency}</span>
-            </button>
-            <div className="text-right">
-              <p className={clsx("font-semibold", row.remaining < 0 ? "text-rose" : "text-ink")}>{money.fmtAmountFull(row.remaining, row.budget.currency)}</p>
-              <p className="mt-1 text-xs text-titanium">{tx(locale, "Remaining")}</p>
-            </div>
-          </div>
-          <div className="mb-3 h-2 rounded-full bg-white/10">
-            <div
-              className={clsx("h-2 rounded-full", row.percentUsed > 100 ? "bg-rose" : "bg-mint")}
-              style={{ width: `${Math.min(100, row.percentUsed)}%` }}
-            />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-titanium">
-            <span>{tx(locale, "Spent")} {money.fmtAmountFull(row.spent, row.budget.currency)} / {money.fmtAmountFull(row.budget.amount, row.budget.currency)}</span>
-            <div className="flex items-center gap-2">
-              {row.remaining < 0 && <span className="rounded-full bg-rose/10 px-2.5 py-1 text-rose">{tx(locale, "Over budget")}</span>}
-              <button
-                aria-label={deleteLabel}
-                className="focus-ring rounded-xl border border-line p-2 text-titanium transition hover:bg-rose/10 hover:text-rose"
-                onClick={() => onDelete(row.budget.id)}
-                type="button"
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          </div>
-        </article>
-      ))}
     </div>
   );
 }
@@ -2615,399 +1941,12 @@ function NavSection({
   );
 }
 
-function MetricCard({
-  footer,
-  actionLabel,
-  detail,
-  icon,
-  info,
-  label,
-  onClick,
-  primary = false,
-  trend,
-  value,
-  warning,
-}: {
-  footer?: React.ReactNode;
-  actionLabel?: string;
-  detail?: string;
-  icon: React.ReactNode;
-  info?: string;
-  label: string;
-  onClick?: () => void;
-  primary?: boolean;
-  trend?: number;
-  value: string;
-  warning?: string;
-}) {
-  const className = clsx(
-    "glass-panel apple-card min-w-0 p-5 text-left [container-type:inline-size]",
-    primary && "sm:col-span-2 xl:col-span-1",
-    onClick && "focus-ring group transition duration-200 hover:-translate-y-0.5 hover:border-[var(--accent)]",
-  );
-  const content = (
-    <>
-      <div className="flex items-center justify-between text-titanium">
-        <span className="text-sm">{label}</span>
-        <span className="flex items-center gap-1.5">
-          {icon}
-          {info && <InfoTip text={info} />}
-          {warning && <GainCoverageWarning label={warning} text={warning} />}
-          {onClick && <ChevronRight aria-hidden="true" className="transition-transform group-hover:translate-x-0.5" size={15} />}
-        </span>
-      </div>
-      {/* Shrink long amounts (e.g. -NT$1,273.38) to fit the card width instead of wrapping. */}
-      <p
-        className={clsx("mt-5 whitespace-nowrap font-semibold leading-tight tracking-[-0.045em]", trend === undefined ? "text-ink" : trend >= 0 ? "text-mint" : "text-rose")}
-        style={{ fontSize: `min(${primary ? 2.25 : 1.875}rem, ${Math.round(160 / Math.max(value.length, 1))}cqi)` }}
-      >
-        {value}
-      </p>
-      {detail && <p className="mt-2 text-sm text-titanium">{detail}</p>}
-      {footer}
-    </>
-  );
-
-  if (onClick) {
-    return (
-      <button aria-label={actionLabel ?? label} className={className} onClick={onClick} type="button">
-        {content}
-      </button>
-    );
-  }
-
-  return <div className={className}>{content}</div>;
-}
-
-function ChartLegend({ data }: { data: Array<{ name: string; value: number }> }) {
-  const money = useMoney();
-  return (
-    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {data.slice(0, 8).map((entry, index) => (
-        <div key={entry.name} className="flex items-center justify-between gap-3 text-sm">
-          <span className="flex min-w-0 items-center gap-2 text-titanium">
-            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: chartColors[index % chartColors.length] }} />
-            <span className="truncate">{entry.name}</span>
-          </span>
-          <span className="shrink-0 font-medium text-ink">{money.fmtUsd(entry.value)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function MoneyTooltip({
-  active,
-  label,
-  payload,
-}: {
-  active?: boolean;
-  label?: string;
-  payload?: Array<{ color?: string; dataKey?: string; name?: string; value?: number }>;
-}) {
-  const money = useMoney();
-  if (!active || !payload?.length) {
-    return null;
-  }
-
-  return (
-    <div className="glass-panel apple-card-sm px-3 py-2 text-sm">
-      {label && <p className="mb-1 font-medium text-ink">{label}</p>}
-      <div className="space-y-1">
-        {payload.map((item) => (
-          <p className="flex items-center justify-between gap-4 text-titanium" key={`${item.name ?? item.dataKey}-${item.value}`}>
-            <span className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color ?? "var(--accent)" }} />
-              {item.name ?? item.dataKey}
-            </span>
-            <span className="font-medium text-ink">{money.fmtUsd(Number(item.value ?? 0))}</span>
-          </p>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function getCategoryLabel(categoryId: string, locale: Locale) {
   if (categoryId === totalBudgetCategory) return tx(locale, "Total budget");
   const allCategories = [...cashflowCategories.income, ...cashflowCategories.expense];
   const category = allCategories.find((item) => item.id === categoryId);
   if (!category) return categoryId;
   return tx(locale, category.en);
-}
-
-function formatDateOnly(dateValue: string, locale: Locale) {
-  return parseDateOnly(dateValue).toLocaleDateString(locale === "zh" ? "zh-TW" : "en-US");
-}
-
-function toDateKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-type BudgetRow = {
-  budget: MonthlyBudget;
-  spent: number;
-  remaining: number;
-  percentUsed: number;
-};
-
-function getBudgetRows(budgets: MonthlyBudget[], transactions: CashflowTransaction[], locale: Locale): BudgetRow[] {
-  return budgets
-    .map((budget) => {
-      const spent = transactions
-        .filter((transaction) => transaction.transaction_type === "expense")
-        .filter((transaction) => transaction.currency === budget.currency)
-        .filter((transaction) => budget.category === totalBudgetCategory || transaction.category === budget.category)
-        .filter((transaction) => transaction.transaction_date.slice(0, 7) === budget.month.slice(0, 7))
-        .reduce((sum, transaction) => sum + transaction.amount, 0);
-
-      return {
-        budget,
-        spent,
-        remaining: budget.amount - spent,
-        percentUsed: budget.amount > 0 ? (spent / budget.amount) * 100 : 0,
-      };
-    })
-    .sort((a, b) => {
-      if (a.remaining < 0 && b.remaining >= 0) return -1;
-      if (a.remaining >= 0 && b.remaining < 0) return 1;
-      return getCategoryLabel(a.budget.category, locale).localeCompare(getCategoryLabel(b.budget.category, locale));
-    });
-}
-
-function formatBudgetLimitTotal(rows: BudgetRow[], money: MoneyFmt) {
-  return formatCurrencyBuckets(money,
-    rows.reduce<Record<Currency, number>>((acc, row) => {
-      acc[row.budget.currency] = (acc[row.budget.currency] ?? 0) + row.budget.amount;
-      return acc;
-    }, emptyCurrencyBuckets()),
-  );
-}
-
-function formatBudgetSpentTotal(rows: BudgetRow[], money: MoneyFmt) {
-  return formatCurrencyBuckets(money,
-    rows.reduce<Record<Currency, number>>((acc, row) => {
-      acc[row.budget.currency] = (acc[row.budget.currency] ?? 0) + row.spent;
-      return acc;
-    }, emptyCurrencyBuckets()),
-  );
-}
-
-function getYearlyCashflowOverview(
-  transactions: CashflowTransaction[],
-  recurringExpenses: RecurringExpense[],
-  debts: Debt[],
-): MonthlyCashflowOverview {
-  const currentYear = new Date().getFullYear();
-  const income = emptyCurrencyBuckets();
-  const expenses = emptyCurrencyBuckets();
-  const recurring = emptyCurrencyBuckets();
-  const debtPayments = emptyCurrencyBuckets();
-
-  transactions
-    .filter((transaction) => parseDateOnly(transaction.transaction_date).getFullYear() === currentYear)
-    .forEach((transaction) => {
-      if (transaction.transaction_type === "income") {
-        income[transaction.currency] += transaction.amount;
-      } else {
-        expenses[transaction.currency] += transaction.amount;
-      }
-    });
-
-  recurringExpenses.forEach((expense) => {
-    const annualAmount = expense.frequency === "monthly" ? expense.amount * 12 : expense.amount;
-    recurring[expense.currency] += annualAmount;
-  });
-
-  debts.forEach((debt) => {
-    debtPayments[debt.currency] += debt.minimum_payment * 12;
-  });
-
-  const leftover = emptyCurrencyBuckets();
-  (Object.keys(leftover) as Currency[]).forEach((currency) => {
-    leftover[currency] = income[currency] - expenses[currency] - recurring[currency] - debtPayments[currency];
-  });
-
-  const incomeTotal = currencyBucketTotal(income);
-  const fixedTotal = currencyBucketTotal(recurring) + currencyBucketTotal(debtPayments);
-
-  return {
-    income,
-    expenses,
-    recurring,
-    debtPayments,
-    leftover,
-    pressureRatio: incomeTotal > 0 ? (fixedTotal / incomeTotal) * 100 : 0,
-  };
-}
-
-function hasCurrencyValue(values: CurrencyBuckets) {
-  return Object.values(values).some((value) => Math.abs(value) > 0.000001);
-}
-
-function formatPressureRatio(overview: MonthlyCashflowOverview) {
-  if (!hasCurrencyValue(overview.income)) return "N/A";
-  return `${overview.pressureRatio.toFixed(1)}%`;
-}
-
-function getDebtPrincipalUsd(debts: Debt[], twdToUsd: CurrencyFxInput) {
-  return debts
-    .filter((debt) => debt.is_active)
-    .reduce((sum, debt) => sum + currencyAmountToUsd(debt.remaining_principal, debt.currency, twdToUsd), 0);
-}
-
-function getMonthlyCashflowChartData(transactions: CashflowTransaction[], twdToUsd: CurrencyFxInput, locale: Locale) {
-  const monthKeys = getRecentMonthKeys(6);
-  const rows = monthKeys.map((monthKey) => ({
-    expense: 0,
-    income: 0,
-    label: formatMonthKey(monthKey, locale),
-    monthKey,
-  }));
-
-  const rowMap = new Map(rows.map((row) => [row.monthKey, row]));
-  transactions.forEach((transaction) => {
-    const monthKey = transaction.transaction_date.slice(0, 7);
-    const row = rowMap.get(monthKey);
-    if (!row) return;
-    const value = currencyAmountToUsd(transaction.amount, transaction.currency, twdToUsd);
-    if (transaction.transaction_type === "income") row.income += value;
-    else row.expense += value;
-  });
-
-  return rows;
-}
-
-function getExpenseCategoryChartData(transactions: CashflowTransaction[], twdToUsd: CurrencyFxInput, locale: Locale) {
-  const totals = transactions
-    .filter((transaction) => transaction.transaction_type === "expense")
-    .filter((transaction) => isSameMonth(transaction.transaction_date))
-    .reduce<Map<string, number>>((acc, transaction) => {
-      const current = acc.get(transaction.category) ?? 0;
-      acc.set(transaction.category, current + currencyAmountToUsd(transaction.amount, transaction.currency, twdToUsd));
-      return acc;
-    }, new Map());
-
-  return [...totals.entries()]
-    .map(([category, value]) => ({ name: getCategoryLabel(category, locale), value }))
-    .filter((item) => item.value > 0)
-    .sort((a, b) => b.value - a.value);
-}
-
-function getFixedExpenseTrendData(expenses: RecurringExpense[], twdToUsd: CurrencyFxInput, locale: Locale) {
-  const monthKeys = getFutureMonthKeys(6);
-  return monthKeys.map((monthKey) => {
-    const value = expenses
-      .filter((expense) => expense.is_active)
-      .reduce((sum, expense) => {
-        const amountUsd = currencyAmountToUsd(expense.amount, expense.currency, twdToUsd);
-        if (expense.frequency === "monthly") return sum + amountUsd;
-        return expense.next_due_date.slice(0, 7) === monthKey ? sum + amountUsd : sum;
-      }, 0);
-
-    return {
-      label: formatMonthKey(monthKey, locale),
-      monthKey,
-      value,
-    };
-  });
-}
-
-function getSubscriptionAnnualizedData(expenses: RecurringExpense[], twdToUsd: CurrencyFxInput) {
-  return expenses
-    .filter((expense) => expense.is_active && expense.is_subscription)
-    .map((expense) => ({
-      name: expense.name,
-      value: currencyAmountToUsd(expense.frequency === "monthly" ? expense.amount * 12 : expense.amount, expense.currency, twdToUsd),
-    }))
-    .filter((item) => item.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 8);
-}
-
-function getDebtDeclineData(debts: Debt[], twdToUsd: CurrencyFxInput, locale: Locale) {
-  const activeDebts = debts.filter((debt) => debt.is_active);
-  const totalPrincipal = activeDebts.reduce((sum, debt) => sum + currencyAmountToUsd(debt.remaining_principal, debt.currency, twdToUsd), 0);
-  const monthlyPayment = activeDebts.reduce((sum, debt) => sum + currencyAmountToUsd(debt.minimum_payment, debt.currency, twdToUsd), 0);
-  let remaining = totalPrincipal;
-
-  return getFutureMonthKeys(12).map((monthKey, index) => {
-    if (index > 0) remaining = Math.max(0, remaining - monthlyPayment);
-    return {
-      label: formatMonthKey(monthKey, locale),
-      monthKey,
-      value: remaining,
-    };
-  });
-}
-
-function getNetWorthTrendData(transactions: CashflowTransaction[], currentNetWorthUsd: number, twdToUsd: CurrencyFxInput, locale: Locale) {
-  const monthKeys = getRecentMonthKeys(6);
-  const monthlyNet = new Map(monthKeys.map((monthKey) => [monthKey, 0]));
-
-  transactions.forEach((transaction) => {
-    const monthKey = transaction.transaction_date.slice(0, 7);
-    if (!monthlyNet.has(monthKey)) return;
-    const sign = transaction.transaction_type === "income" ? 1 : -1;
-    monthlyNet.set(monthKey, (monthlyNet.get(monthKey) ?? 0) + currencyAmountToUsd(transaction.amount, transaction.currency, twdToUsd) * sign);
-  });
-
-  const totalRecordedNet = [...monthlyNet.values()].reduce((sum, value) => sum + value, 0);
-  let runningValue = currentNetWorthUsd - totalRecordedNet;
-
-  return monthKeys.map((monthKey) => {
-    runningValue += monthlyNet.get(monthKey) ?? 0;
-    return {
-      label: formatMonthKey(monthKey, locale),
-      monthKey,
-      value: runningValue,
-    };
-  });
-}
-
-function getRecentMonthKeys(count: number) {
-  const now = new Date();
-  return Array.from({ length: count }, (_, index) => {
-    const date = new Date(now.getFullYear(), now.getMonth() - (count - 1 - index), 1);
-    return toMonthKey(date);
-  });
-}
-
-function getFutureMonthKeys(count: number) {
-  const now = new Date();
-  return Array.from({ length: count }, (_, index) => {
-    const date = new Date(now.getFullYear(), now.getMonth() + index, 1);
-    return toMonthKey(date);
-  });
-}
-
-function toMonthKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function formatMonthKey(monthKey: string, locale: Locale) {
-  const [year, month] = monthKey.split("-").map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString(locale === "zh" ? "zh-TW" : "en-US", {
-    month: "short",
-  });
-}
-
-function formatMonthYearKey(monthKey: string, locale: Locale) {
-  const [year, month] = monthKey.split("-").map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString(locale === "zh" ? "zh-TW" : "en-US", {
-    month: "long",
-    year: "numeric",
-  });
-}
-
-function compactUsd(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    compactDisplay: "short",
-    maximumFractionDigits: 1,
-    notation: "compact",
-    style: "currency",
-    currency: "USD",
-  }).format(value);
 }
 
 
@@ -3042,33 +1981,3 @@ function deleteConfirmCopy(locale: Locale, description: string) {
   }[locale];
 }
 
-function NumericInput({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <input
-      className="input-control focus-ring w-full px-3 text-ink"
-      inputMode="decimal"
-      placeholder="0"
-      type="text"
-      value={value}
-      onChange={(event) => {
-        const next = sanitizeNumericInput(event.target.value, true);
-        if (next !== null) onChange(next);
-      }}
-    />
-  );
-}
-
-function Field({ children, label }: { children: React.ReactNode; label: string }) {
-  return (
-    <label className="block">
-      <span className="mb-2 block text-sm text-titanium">{label}</span>
-      {children}
-    </label>
-  );
-}
