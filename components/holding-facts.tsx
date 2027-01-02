@@ -30,11 +30,6 @@ export function formatHoldingQuantity(quantity: number, assetType: AssetType, lo
   return formatQuantityNumber(quantity, 8);
 }
 
-export function formatTaiwanShares(lots: number, locale: Locale) {
-  const shares = formatQuantityNumber(lots * 1000, 0);
-  return locale === "zh" ? `約 ${shares} 股` : `Approx. ${shares} shares`;
-}
-
 /** Profit first, then the three numbers that explain it: price, amount held and average cost. */
 export function HoldingFacts({ holding, locale }: { holding: EnrichedHolding; locale: Locale }) {
   const money = useMoney();

@@ -26,17 +26,18 @@ const ledgerCurrencyLabel: Record<Locale, string> = {
   zh: "記帳幣別",
 };
 
-export function LedgerCurrencySelect({ locale, value, onChange }: { locale: Locale; value: Currency; onChange: (currency: Currency) => void }) {
+/** `inline` shows only the code, to sit inside a line of text. */
+export function LedgerCurrencySelect({ inline = false, locale, value, onChange }: { inline?: boolean; locale: Locale; value: Currency; onChange: (currency: Currency) => void }) {
   return (
     <select
       aria-label={ledgerCurrencyLabel[locale]}
-      className="focus-ring h-9 rounded-full border border-line bg-panel px-3 pr-8 text-sm text-ink"
+      className={inline ? "focus-ring ledger-currency" : "focus-ring h-9 rounded-full border border-line bg-panel px-3 pr-8 text-sm text-ink"}
       title={ledgerCurrencyLabel[locale]}
       value={value}
       onChange={(event) => onChange(event.target.value as Currency)}
     >
       {supportedCurrencies.map((currency) => (
-        <option key={currency} value={currency}>{ledgerCurrencyLabel[locale]}{locale === "zh" ? "：" : ": "}{currency}</option>
+        <option key={currency} value={currency}>{!inline && `${ledgerCurrencyLabel[locale]}${locale === "zh" ? "：" : ": "}`}{currency}</option>
       ))}
     </select>
   );

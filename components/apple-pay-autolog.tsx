@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Smartphone } from "lucide-react";
+import { Check, ChevronDown, Copy, Smartphone } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import type { Currency, Locale } from "@/lib/types";
@@ -173,16 +173,14 @@ export function ApplePayAutoLog({ demo, ledgerCurrency, locale, userId }: { demo
   const isLocal = /localhost|127\.0\.0\.1/.test(origin);
 
   return (
-    <section className="glass-panel apple-card p-5">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Smartphone size={20} style={{ color: "var(--accent)" }} />
-          <h3 className="text-xl font-semibold text-ink">{c.title}</h3>
-        </div>
-        {row && <span className="rounded-full bg-mint/10 px-2.5 py-1 text-xs font-semibold text-mint">{c.active}</span>}
-      </div>
+    <details className="settings__more">
+      <summary className="settings__row">
+        <Smartphone aria-hidden="true" size={21} /><span>{c.title}</span>
+        {row && <em>{c.active}</em>}
+        <ChevronDown aria-hidden="true" size={18} />
+      </summary>
+      <div>
       <p className="text-sm leading-6 text-titanium">{c.intro}</p>
-
       {demo ? (
         <p className="mt-4 text-sm text-titanium">{c.demo}</p>
       ) : (
@@ -229,6 +227,7 @@ export function ApplePayAutoLog({ demo, ledgerCurrency, locale, userId }: { demo
           )}
         </>
       )}
-    </section>
+      </div>
+    </details>
   );
 }

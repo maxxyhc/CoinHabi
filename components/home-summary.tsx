@@ -37,7 +37,7 @@ const copy: Record<Locale, HomeCopy> = {
     movers: "今天的漲跌", up: (count) => `${count} 檔漲`, down: (count) => `${count} 檔跌`,
   },
 };
-const dateLocales: Record<Locale, string> = { en: "en-US", es: "es-ES", ja: "ja-JP", ko: "ko-KR", zh: "zh-TW" };
+export const dateLocales: Record<Locale, string> = { en: "en-US", es: "es-ES", ja: "ja-JP", ko: "ko-KR", zh: "zh-TW" };
 
 /** `plain` drops the card: the desktop home separates its columns with lines instead. */
 export function Section({ action, children, plain, title }: { action?: React.ReactNode; children: React.ReactNode; plain?: boolean; title: string }) {
@@ -77,7 +77,7 @@ export function UpcomingPayments({ locale, payments, plain, onOpenLedger }: { lo
                 <span className="block truncate text-sm font-semibold text-ink">{item.name}</span>
                 <span className="mt-0.5 block text-xs text-titanium">{when(item.daysAway)}</span>
               </span>
-              <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">{money.fmtAmountFull(item.amount, item.currency)}</span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">{item.amount > 0 && money.fmtAmountFull(item.amount, item.currency)}</span>
             </li>
           ))}
         </ul>

@@ -6,11 +6,10 @@ import {
   House, PiggyBank, RotateCcw, ShoppingBag, TrendingUp, Utensils, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { currencyAmountToUsd } from "@/lib/calculations";
 import { getMonthlyFlow } from "@/lib/financial-summary";
 import { takeFlowActivity } from "@/lib/flow-activity";
 import { tx } from "@/lib/i18n";
-import type { CashflowTransaction, Debt, Locale } from "@/lib/types";
+import type { CashflowTransaction, Locale } from "@/lib/types";
 import { financialCopy } from "./financial-summary-copy";
 import { useMoney } from "./money-context";
 
@@ -95,8 +94,7 @@ function useEasedValues(target: Record<string, number>, reduced: boolean, replay
   return values;
 }
 
-/** Pass assetValue (and debts) to show the balances card under the river. */
-export function CashflowFlow({ transactions, debts = [], assetValue, locale }: { transactions: CashflowTransaction[]; debts?: Debt[]; assetValue?: number; locale: Locale }) {
+export function CashflowFlow({ transactions, locale }: { transactions: CashflowTransaction[]; locale: Locale }) {
   const money = useMoney();
   const c = financialCopy(locale);
   const text = copy[locale];
@@ -353,32 +351,6 @@ export function CashflowFlow({ transactions, debts = [], assetValue, locale }: {
         )}
       </section>
 
-      {assetValue !== undefined && <CurrentBalances assetValue={assetValue} debts={debts} locale={locale} note={c.balanceNote} />}
     </div>
-  );
-}
-
-export function CurrentBalances({ assetValue, debts, locale, note }: { assetValue: number; debts: Debt[]; locale: Locale; note?: string }) {
-  const money = useMoney();
-  const c = financialCopy(locale);
-  const debt = debts.filter((item) => item.is_active).reduce((sum, item) => sum + currencyAmountToUsd(item.remaining_principal, item.currency, money.fx), 0);
-
-  return (
-    <section className="glass-panel apple-card p-4 sm:p-6">
-      <h3 className="text-lg font-semibold text-ink">{c.balances}</h3>
-      <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
-        {[
-          { label: c.assets, value: assetValue },
-          { label: c.debt, value: debt },
-          { label: c.worth, value: assetValue - debt },
-        ].map((item) => (
-          <div key={item.label}>
-            <dt className="text-sm text-titanium">{item.label}</dt>
-            <dd className="mt-1 break-words text-xl font-semibold text-ink">{money.fmtUsd(item.value)}</dd>
-          </div>
-        ))}
-      </dl>
-      {note && <p className="mt-4 text-xs leading-6 text-titanium">{note}</p>}
-    </section>
   );
 }

@@ -1,4 +1,3 @@
-import { tx } from "@/lib/i18n";
 import { inferStockMetadata } from "@/lib/market/finnhub";
 import { supportedCurrencies } from "@/lib/types";
 import type {
@@ -11,7 +10,6 @@ import type {
   Holding,
   InvestmentPerformance,
   InvestmentTransaction,
-  Locale,
   MarketResponse,
   MarketQuote,
   RecurringExpense,
@@ -456,66 +454,4 @@ export function getMonthlyCashflowOverview(
     leftover,
     pressureRatio: incomeTotal > 0 ? (fixedTotal / incomeTotal) * 100 : 0,
   };
-}
-
-export function formatHealthRatio(value: number | null) {
-  if (value === null || !Number.isFinite(value)) return "N/A";
-  return `${value.toFixed(1)}%`;
-}
-
-export function buildFinancialHealthNotes({
-  dataIssues,
-  debtIncomeRatio,
-  fixedPressure,
-  incomeUsd,
-  locale,
-  overBudgetCount,
-  savingsRate,
-  subscriptionsToReviewCount,
-  unknownCostCount,
-}: {
-  dataIssues: number;
-  debtIncomeRatio: number | null;
-  fixedPressure: number | null;
-  incomeUsd: number;
-  locale: Locale;
-  overBudgetCount: number;
-  savingsRate: number | null;
-  subscriptionsToReviewCount: number;
-  unknownCostCount: number;
-}) {
-  const zh = locale === "zh";
-  const notes: string[] = [];
-
-  if (incomeUsd <= 0) {
-    notes.push(tx(locale, "Add this month's income so savings rate, fixed pressure, and debt-to-income become meaningful."));
-  }
-  if (savingsRate !== null && savingsRate < 0) {
-    notes.push(tx(locale, "Estimated leftover is negative after expenses, recurring bills, and debt minimums."));
-  } else if (savingsRate !== null && savingsRate < 10) {
-    notes.push(tx(locale, "Savings rate is low. Start by reviewing recurring costs or over-budget categories."));
-  }
-  if (fixedPressure !== null && fixedPressure > 70) {
-    notes.push(tx(locale, "Fixed-cost pressure is high; recurring bills and debt minimums are taking a large share of income."));
-  }
-  if (debtIncomeRatio !== null && debtIncomeRatio > 36) {
-    notes.push(tx(locale, "Debt-to-income is elevated. Review high-interest debts and minimum payment plans first."));
-  }
-  if (overBudgetCount > 0) {
-    notes.push(zh ? `目前有 ${overBudgetCount} 個預算分類超支。` : `${overBudgetCount} budget categories are currently over budget.`);
-  }
-  if (subscriptionsToReviewCount > 0) {
-    notes.push(zh ? `有 ${subscriptionsToReviewCount} 個訂閱或固定支出標記為少用/可取消。` : `${subscriptionsToReviewCount} subscriptions or recurring items are marked as rarely used or cancel candidates.`);
-  }
-  if (unknownCostCount > 0) {
-    notes.push(zh ? `有 ${unknownCostCount} 筆資產成本未知，總損益與報酬率會不完整。` : `${unknownCostCount} holdings have unknown cost, so gain/loss and return are incomplete.`);
-  }
-  if (dataIssues > unknownCostCount) {
-    notes.push(tx(locale, "Some holdings are missing price data, so total value may be understated or incomplete."));
-  }
-  if (!notes.length) {
-    notes.push(tx(locale, "No major warnings right now. Keep income, spending, budgets, and cost basis updated to improve this view."));
-  }
-
-  return notes;
 }

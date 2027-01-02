@@ -73,8 +73,8 @@ export function runBacktest(
 
   return {
     points,
-    portfolio: stats(dates, portfolioValues),
-    benchmarks: Object.fromEntries(Object.entries(benchmarkValues).map(([name, values]) => [name, stats(dates, values)])),
+    portfolio: seriesStats(dates, portfolioValues),
+    benchmarks: Object.fromEntries(Object.entries(benchmarkValues).map(([name, values]) => [name, seriesStats(dates, values)])),
     excluded,
   };
 }
@@ -84,7 +84,7 @@ export function runBacktest(
  * different days, so each value is the last close on or before that date;
  * before a series' first observation its first close stands in.
  */
-function alignTo(dates: string[], series: Map<string, number>) {
+export function alignTo(dates: string[], series: Map<string, number>) {
   const entries = [...series].sort((a, b) => a[0].localeCompare(b[0]));
   let cursor = 0;
   let current = entries[0][1];
@@ -101,7 +101,7 @@ function percentFromStart(values: number[], index: number) {
   return (values[index] / values[0] - 1) * 100;
 }
 
-function stats(dates: string[], values: number[]): BacktestStats {
+export function seriesStats(dates: string[], values: number[]): BacktestStats {
   let peak = values[0];
   let maxDrawdown = 0;
   for (const value of values) {

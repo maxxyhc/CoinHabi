@@ -19,12 +19,12 @@ const copy = {
 } satisfies Record<Locale, Record<string, string>>;
 
 /** formatCurrency shortens large values to K/M, which hides typos while someone is entering a cost. */
-function formatExact(value: number, currency: Currency) {
+export function formatExact(value: number, currency: Currency) {
   const maximumFractionDigits = currency === "JPY" || currency === "KRW" ? 0 : value !== 0 && value < 1 ? 8 : 2;
   return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits }).format(value);
 }
 
-function cleanDecimal(value: string) {
+export function cleanDecimal(value: string) {
   const normalized = value.replace(/,/g, "").trim();
   if (!/^\d*(?:\.\d*)?$/.test(normalized)) return null;
   return normalized.replace(/^0+(?=\d)/, "");
@@ -34,24 +34,19 @@ export function HoldingForm({
   editing,
   error,
   form,
-  layout,
   locale,
   saving,
   walletHolding = null,
-  onCancel,
   onSave,
   onUpdate,
 }: {
   editing: boolean;
   error?: string;
   form: HoldingInput;
-  /** "page" puts the summary beside the fields; "sheet" pins it to the bottom of a mobile sheet. */
-  layout: "page" | "sheet";
   locale: Locale;
   saving: boolean;
   /** Set when editing an on-chain asset: only its cost can be changed. */
   walletHolding?: EnrichedHolding | null;
-  onCancel?: () => void;
   onSave: (event: React.FormEvent<HTMLFormElement>) => void;
   onUpdate: <K extends keyof HoldingInput>(key: K, value: HoldingInput[K]) => void;
 }) {
@@ -129,7 +124,6 @@ export function HoldingForm({
 
   return (
     <form
-      className={clsx(layout === "page" && "grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-10")}
       onSubmit={(event) => {
         setSubmitted(true);
         onSave(event);
@@ -233,14 +227,14 @@ export function HoldingForm({
                   {form.asset_type === "tw_stock" ? tx(locale, "Lots") : tx(locale, "Quantity")}
                 </label>
                 <div className="money-field">
-                  <input id="holding-quantity" inputMode="decimal" placeholder="0" required type="text" value={form.quantity} onChange={(event) => updateNumber("quantity", event.target.value)} />
+                  <input id="holding-quantity" inputMode="decimal" required type="text" value={form.quantity} onChange={(event) => updateNumber("quantity", event.target.value)} />
                 </div>
               </div>
             )}
             <div>
               <label className="mb-2 block text-sm font-medium text-ink" htmlFor="holding-cost">{tx(locale, "Average cost")}</label>
               <div className={clsx("money-field", !costKnown && "opacity-50")}>
-                <input disabled={!costKnown} id="holding-cost" inputMode="decimal" placeholder="0" required={costKnown} type="text" value={costKnown ? form.average_cost : ""} onChange={(event) => updateNumber("average_cost", event.target.value)} />
+                <input disabled={!costKnown} id="holding-cost" inputMode="decimal" required={costKnown} type="text" value={costKnown ? form.average_cost : ""} onChange={(event) => updateNumber("average_cost", event.target.value)} />
                 {currencySelect}
               </div>
             </div>
@@ -277,7 +271,7 @@ export function HoldingForm({
                 <div>
                   <label className="mb-2 block text-sm font-medium text-ink" htmlFor="holding-break-even">{t.breakEvenPrice}</label>
                   <div className="money-field">
-                    <input aria-describedby="holding-break-even-help" id="holding-break-even" inputMode="decimal" placeholder="0" required type="text" value={form.break_even_price} onChange={(event) => updateNumber("break_even_price", event.target.value)} />
+                    <input aria-describedby="holding-break-even-help" id="holding-break-even" inputMode="decimal" required type="text" value={form.break_even_price} onChange={(event) => updateNumber("break_even_price", event.target.value)} />
                     <span className="shrink-0 pr-4 text-sm text-titanium">{form.cost_currency}</span>
                   </div>
                   <p className="mt-1.5 text-xs leading-5 text-titanium" id="holding-break-even-help">{t.breakEvenHelp}</p>
@@ -297,49 +291,15 @@ export function HoldingForm({
         </div>
       </div>
 
-      {layout === "page" ? (
-        <aside className="flex flex-col border-t border-line pt-6 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0">
-          <p className={clsx("truncate text-lg font-semibold", form.symbol ? "text-ink" : "text-titanium")}>
-            {form.symbol.toUpperCase() || c.pick}
-          </p>
-          <dl className="mt-4 space-y-3 text-sm">
-            <SummaryRow
-              label={form.asset_type === "tw_stock" ? tx(locale, "Lots") : tx(locale, "Quantity")}
-              value={form.asset_type === "tw_stock" ? `${quantity.toLocaleString("en-US")} (${units.toLocaleString("en-US")} ${c.shares})` : quantity.toLocaleString("en-US", { maximumFractionDigits: 8 })}
-            />
-            <SummaryRow label={tx(locale, "Average cost")} value={costKnown ? formatExact(averageCost, form.cost_currency) : c.costUnknown} />
-            <SummaryRow label={c.fees} value={feeLabel} />
-          </dl>
-          <div className="mb-5 mt-5 border-t border-line pt-4">
-            <p className="text-sm text-titanium">{c.total}</p>
-            <p aria-live="polite" className="mt-1 break-words text-2xl font-semibold tracking-tight text-ink">{total}</p>
-          </div>
-          <div className="mt-auto space-y-3">
-            {errorMessage}
-            {submitButton}
-            {onCancel && <button className="focus-ring min-h-11 w-full rounded-full text-sm font-medium text-titanium hover:text-ink" onClick={onCancel} type="button">{t.cancel}</button>}
-          </div>
-        </aside>
-      ) : (
-        <div className="sticky bottom-[calc(-1*max(1.25rem,env(safe-area-inset-bottom)))] z-10 -mx-4 mt-5 space-y-3 border-t border-line bg-[var(--surface-raised)] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
-          <div className="flex items-baseline justify-between gap-3">
-            <span className="shrink-0 text-sm text-titanium">{c.total}</span>
-            <span aria-live="polite" className="min-w-0 break-words text-right text-xl font-semibold text-ink">{total}</span>
-          </div>
-          {errorMessage}
-          {submitButton}
+      <div className="sticky bottom-[calc(-1*max(1.25rem,env(safe-area-inset-bottom)))] z-10 -mx-4 mt-5 space-y-3 border-t border-line bg-[var(--surface-raised)] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="shrink-0 text-sm text-titanium">{c.total}</span>
+          <span aria-live="polite" className="min-w-0 break-words text-right text-xl font-semibold text-ink">{total}</span>
         </div>
-      )}
+        {errorMessage}
+        {submitButton}
+      </div>
     </form>
-  );
-}
-
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-4">
-      <dt className="shrink-0 text-titanium">{label}</dt>
-      <dd className="min-w-0 break-words text-right font-medium text-ink">{value}</dd>
-    </div>
   );
 }
 
@@ -359,7 +319,7 @@ function HoldingIdentity({ action, detail, symbol }: { action?: React.ReactNode;
   );
 }
 
-function CryptoSearch({ value, locale, onChange, onSelect }: { value: string; locale: Locale; onChange: (value: string) => void; onSelect: (coin: CryptoSearchResult) => void }) {
+export function CryptoSearch({ value, locale, onChange, onSelect }: { value: string; locale: Locale; onChange: (value: string) => void; onSelect: (coin: CryptoSearchResult) => void }) {
   const [results, setResults] = useState<CryptoSearchResult[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
