@@ -19,7 +19,8 @@ function applyTheme(mode: ThemeMode) {
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
 }
 
-export function ThemeToggle({ compact = false, locale = "zh" }: { compact?: boolean; locale?: Locale }) {
+/** The saved theme, kept in step across every switch on the page. */
+export function useTheme() {
   const [mode, setMode] = useState<ThemeMode>("light");
 
   useEffect(() => {
@@ -38,15 +39,26 @@ export function ThemeToggle({ compact = false, locale = "zh" }: { compact?: bool
         applyTheme(next);
       }
     };
+    const follow = (event: Event) => setMode((event as CustomEvent<ThemeMode>).detail);
     media.addEventListener("change", handleChange);
-    return () => media.removeEventListener("change", handleChange);
+    window.addEventListener("themepick", follow);
+    return () => {
+      media.removeEventListener("change", handleChange);
+      window.removeEventListener("themepick", follow);
+    };
   }, []);
 
   function selectTheme(next: ThemeMode) {
-    setMode(next);
     window.localStorage.setItem("theme", next);
     applyTheme(next);
+    window.dispatchEvent(new CustomEvent("themepick", { detail: next }));
   }
+
+  return [mode, selectTheme] as const;
+}
+
+export function ThemeToggle({ compact = false, locale = "zh" }: { compact?: boolean; locale?: Locale }) {
+  const [mode, selectTheme] = useTheme();
 
   return (
     <div className="theme-switcher" aria-label={tx(locale, "Theme")}>

@@ -322,7 +322,7 @@ export function InvestmentSaleModal({
     : 0;
   const [quantity, setQuantity] = useState("");
   const [price, setPrice] = useState(currentPrice > 0 ? String(Number(currentPrice.toFixed(8))) : "");
-  const [fees, setFees] = useState("0");
+  const [fees, setFees] = useState("");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);

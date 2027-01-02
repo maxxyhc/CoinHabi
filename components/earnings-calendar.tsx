@@ -2,368 +2,480 @@
 
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
-import { ChevronDown, ChevronLeft, ChevronRight, Moon, Sunrise } from "lucide-react";
-import { addDays, type EarningsEntry, type EarningsWeek } from "@/lib/market/earnings";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { companyName } from "@/lib/company-names";
+import { createDemoEarnings } from "@/lib/demo-earnings";
+import { earningsCopy, type EarningsStyle, type SessionKey } from "@/lib/earnings-copy";
+import { addDays, easternToday, type EarningsDay, type EarningsEntry, type HeldEarnings } from "@/lib/market/earnings";
 import type { EnrichedHolding, Locale } from "@/lib/types";
 
-type Copy = {
-  eyebrow: string;
-  title: [string, string, string];
-  subtitle: string;
-  range: (dates: string, count: number) => string;
-  thisWeek: string;
-  today: string;
-  beforeOpen: string;
-  afterClose: string;
-  unannounced: string;
-  more: (count: number) => string;
-  held: string;
-  heldTag: string;
-  heldNone: string;
-  beat: string;
-  miss: string;
-  eps: (estimate: string, actual: string | null) => string;
-  empty: string;
-  loading: string;
-  failed: string;
-  footnote: string;
-};
+const STYLE_KEY = "earningsStyle";
+const styles: EarningsStyle[] = ["desk", "cinema", "board"];
+const sessions: SessionKey[] = ["bmo", "amc", ""];
+// Finnhub's free plan keeps about a month of history; few dates are set further ahead than a quarter.
+const MONTHS_BACK = 1;
+const MONTHS_AHEAD = 3;
 
-const copy: Record<Locale, Copy> = {
-  zh: {
-    eyebrow: "財報行事曆 · EARNINGS CALENDAR",
-    title: ["本週", "最受矚目", "財報"],
-    subtitle: "美股財報行事曆 · The Most Anticipated US Earnings Calendar",
-    range: (dates, count) => `${dates}（美東時間），本週收錄 ${count} 家重點公司的財報。`,
-    thisWeek: "回到本週",
-    today: "今天",
-    beforeOpen: "盤前",
-    afterClose: "盤後",
-    unannounced: "時間未定",
-    more: (count) => `顯示更多 +${count}`,
-    held: "你的持股本週財報",
-    heldTag: "持有",
-    heldNone: "你持有的美股本週都沒有財報。",
-    beat: "優於預期",
-    miss: "低於預期",
-    eps: (estimate, actual) => `EPS 預估 ${estimate}${actual ? ` · 實際 ${actual}` : ""}`,
-    empty: "這天沒有收錄的財報。",
-    loading: "正在載入財報行事曆…",
-    failed: "目前無法取得財報行事曆。",
-    footnote: "盤前＝美股開盤前公布；盤後＝美股收盤後公布。每個時段依營收預估挑選前 15 家，另外加入你持有的公司。資料來源：Finnhub。",
-  },
-  en: {
-    eyebrow: "EARNINGS CALENDAR",
-    title: ["This week's ", "most anticipated", " earnings"],
-    subtitle: "The Most Anticipated US Earnings Calendar",
-    range: (dates, count) => `${dates} (US Eastern) · ${count} key companies reporting this week.`,
-    thisWeek: "This week",
-    today: "Today",
-    beforeOpen: "Before open",
-    afterClose: "After close",
-    unannounced: "Time TBD",
-    more: (count) => `Show ${count} more`,
-    held: "Your holdings reporting this week",
-    heldTag: "Held",
-    heldNone: "None of your US stocks report this week.",
-    beat: "Beat",
-    miss: "Miss",
-    eps: (estimate, actual) => `EPS est. ${estimate}${actual ? ` · actual ${actual}` : ""}`,
-    empty: "No listed reports this day.",
-    loading: "Loading the earnings calendar…",
-    failed: "The earnings calendar is unavailable right now.",
-    footnote: "Before open = reported before the US market opens; after close = after it closes. Each session shows the top 15 by revenue estimate, plus any company you hold. Data: Finnhub.",
-  },
-  ja: {
-    eyebrow: "決算カレンダー · EARNINGS CALENDAR",
-    title: ["今週の", "注目", "決算"],
-    subtitle: "米国株決算カレンダー · The Most Anticipated US Earnings Calendar",
-    range: (dates, count) => `${dates}（米東部時間）、今週は注目企業 ${count} 社の決算を掲載。`,
-    thisWeek: "今週に戻る",
-    today: "今日",
-    beforeOpen: "寄り前",
-    afterClose: "引け後",
-    unannounced: "時間未定",
-    more: (count) => `さらに表示 +${count}`,
-    held: "今週決算の保有銘柄",
-    heldTag: "保有",
-    heldNone: "保有米国株の今週の決算はありません。",
-    beat: "予想超え",
-    miss: "予想割れ",
-    eps: (estimate, actual) => `EPS 予想 ${estimate}${actual ? ` · 実績 ${actual}` : ""}`,
-    empty: "この日の掲載決算はありません。",
-    loading: "決算カレンダーを読み込み中…",
-    failed: "現在、決算カレンダーを取得できません。",
-    footnote: "寄り前＝米国市場の開場前に発表、引け後＝閉場後に発表。各時間帯は売上予想上位15社と保有銘柄を表示。データ：Finnhub。",
-  },
-  ko: {
-    eyebrow: "실적 캘린더 · EARNINGS CALENDAR",
-    title: ["이번 주 ", "주목받는", " 실적 발표"],
-    subtitle: "미국 주식 실적 캘린더 · The Most Anticipated US Earnings Calendar",
-    range: (dates, count) => `${dates} (미 동부 시간), 이번 주 주요 기업 ${count}곳의 실적 발표.`,
-    thisWeek: "이번 주로",
-    today: "오늘",
-    beforeOpen: "장 전",
-    afterClose: "장 후",
-    unannounced: "시간 미정",
-    more: (count) => `더 보기 +${count}`,
-    held: "이번 주 실적을 발표하는 보유 종목",
-    heldTag: "보유",
-    heldNone: "보유한 미국 주식 중 이번 주 실적 발표가 없습니다.",
-    beat: "예상 상회",
-    miss: "예상 하회",
-    eps: (estimate, actual) => `EPS 예상 ${estimate}${actual ? ` · 실제 ${actual}` : ""}`,
-    empty: "이 날 표시할 실적 발표가 없습니다.",
-    loading: "실적 캘린더를 불러오는 중…",
-    failed: "지금은 실적 캘린더를 불러올 수 없습니다.",
-    footnote: "장 전 = 미국 장 시작 전 발표, 장 후 = 장 마감 후 발표. 각 시간대는 매출 예상 상위 15개 기업과 보유 종목을 표시합니다. 데이터: Finnhub.",
-  },
-  es: {
-    eyebrow: "CALENDARIO DE RESULTADOS",
-    title: ["Los resultados ", "más esperados", " de la semana"],
-    subtitle: "Calendario de resultados de EE. UU. · The Most Anticipated US Earnings Calendar",
-    range: (dates, count) => `${dates} (hora del Este de EE. UU.) · ${count} empresas clave publican esta semana.`,
-    thisWeek: "Esta semana",
-    today: "Hoy",
-    beforeOpen: "Antes de apertura",
-    afterClose: "Tras el cierre",
-    unannounced: "Hora por confirmar",
-    more: (count) => `Ver ${count} más`,
-    held: "Tus posiciones que publican esta semana",
-    heldTag: "En cartera",
-    heldNone: "Ninguna de tus acciones de EE. UU. publica esta semana.",
-    beat: "Supera",
-    miss: "No alcanza",
-    eps: (estimate, actual) => `BPA est. ${estimate}${actual ? ` · real ${actual}` : ""}`,
-    empty: "No hay resultados listados este día.",
-    loading: "Cargando el calendario de resultados…",
-    failed: "El calendario de resultados no está disponible ahora.",
-    footnote: "Antes de apertura = antes de que abra el mercado de EE. UU.; tras el cierre = después de que cierre. Cada franja muestra las 15 mayores por ingresos estimados y las empresas que tienes. Datos: Finnhub.",
-  },
-};
+type Copy = (typeof earningsCopy)[Locale];
+type DayMap = Record<string, EarningsEntry[]>;
 
-const VISIBLE = 8;
-
-// Finnhub dates are US Eastern trading days, so "today" and the default week
-// must be Eastern too; a Taipei evening is still the same US morning.
-function easternToday() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
-}
+const asDate = (date: string) => new Date(`${date}T12:00:00Z`);
+// Intl's "zh" is Simplified (周一); the app writes Traditional Chinese.
+const intlLocale = (locale: Locale) => locale === "zh" ? "zh-TW" : locale;
+const weekdayName = (date: string, locale: Locale) => new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: "UTC" }).format(asDate(date));
+const monthDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
+const eps = (value: number | null) => value === null ? "—" : value.toFixed(2);
 
 function mondayOf(date: string) {
-  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  const weekday = asDate(date).getUTCDay();
   // On a weekend the coming week is the useful one.
   return addDays(date, weekday === 0 ? 1 : weekday === 6 ? 2 : 1 - weekday);
 }
 
-const asDate = (date: string) => new Date(`${date}T12:00:00Z`);
-
-// Intl's "zh" is Simplified (周一); the app writes Traditional Chinese.
-const intlLocale = (locale: Locale) => locale === "zh" ? "zh-TW" : locale;
-
-function weekRange(locale: Locale, start: string) {
-  const from = asDate(start);
-  const to = asDate(addDays(start, 4));
-  // zh-TW and ja collapse a long-month range to "2026/11/9至2026/11/13".
-  if (locale === "zh" || locale === "ja") {
-    const md = (date: Date) => `${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日`;
-    return `${from.getUTCFullYear()} 年 ${md(from)} – ${md(to)}`;
-  }
-  return new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }).formatRange(from, to);
+function shiftMonth(month: string, by: number) {
+  const date = asDate(`${month}-01`);
+  date.setUTCMonth(date.getUTCMonth() + by);
+  return date.toISOString().slice(0, 7);
 }
 
-export function EarningsCalendar({ holdings, locale }: { holdings: EnrichedHolding[]; locale: Locale }) {
-  const c = copy[locale];
+/** The Mondays of every week with a weekday in this month. */
+function monthWeeks(month: string) {
+  const mondays = [mondayOf(`${month}-01`)];
+  while (addDays(mondays[mondays.length - 1], 7).startsWith(month)) mondays.push(addDays(mondays[mondays.length - 1], 7));
+  return mondays;
+}
+
+function verdict(entry: EarningsEntry): "beat" | "miss" | "met" | null {
+  if (entry.epsActual === null || entry.epsEstimate === null) return null;
+  return entry.epsActual > entry.epsEstimate ? "beat" : entry.epsActual < entry.epsEstimate ? "miss" : "met";
+}
+
+const tone = (entry: EarningsEntry) => ({ beat: "earnings-good", miss: "earnings-bad", met: "" })[verdict(entry) ?? "met"];
+
+async function post<T>(url: string, body: unknown): Promise<T> {
+  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(String(response.status));
+  return response.json() as Promise<T>;
+}
+
+export function EarningsCalendar({ demo, holdings, locale }: { demo: boolean; holdings: EnrichedHolding[]; locale: Locale }) {
+  const symbols = [...new Set(holdings.filter((holding) => holding.asset_type === "us_stock").map((holding) => holding.symbol.toUpperCase()))].sort().join(",");
+  // Loaded days are marked with the holdings, so a different set starts over.
+  return <Calendar demo={demo} key={symbols} locale={locale} symbolList={symbols} />;
+}
+
+function Calendar({ demo, locale, symbolList }: { demo: boolean; locale: Locale; symbolList: string }) {
+  const c = earningsCopy[locale];
   const today = easternToday();
-  const currentWeek = mondayOf(today);
-  const [weekStart, setWeekStart] = useState(currentWeek);
-  const symbols = useMemo(
-    () => [...new Set(holdings.filter((holding) => holding.asset_type === "us_stock").map((holding) => holding.symbol.toUpperCase()))].sort(),
-    [holdings],
+  const currentMonday = mondayOf(today);
+  const firstDay = today < currentMonday ? currentMonday : today;
+  const symbols = useMemo(() => symbolList ? symbolList.split(",") : [], [symbolList]);
+  const [style, setStyle] = useState<EarningsStyle>(() => {
+    const stored = window.localStorage.getItem(STYLE_KEY);
+    return styles.find((item) => item === stored) ?? "desk";
+  });
+  const [date, setDate] = useState(firstDay);
+  const [month, setMonth] = useState(firstDay.slice(0, 7));
+  const [showHeld, setShowHeld] = useState(true);
+
+  const monday = mondayOf(date);
+  const mondays = style === "desk" ? monthWeeks(month) : [monday];
+  const { days, failed, retry } = useDays(mondays, symbols, demo);
+  const thisMonth = firstDay.slice(0, 7);
+  const firstMonth = shiftMonth(thisMonth, -MONTHS_BACK);
+  const lastMonth = shiftMonth(thisMonth, MONTHS_AHEAD);
+
+  function chooseStyle(next: EarningsStyle) {
+    setStyle(next);
+    window.localStorage.setItem(STYLE_KEY, next);
+  }
+
+  function goToMonth(by: number) {
+    const next = shiftMonth(month, by);
+    setMonth(next);
+    const first = monthWeeks(next)[0];
+    setDate(next === thisMonth ? firstDay : first.startsWith(next) ? first : weekdaysOf(first).find((day) => day.startsWith(next)) ?? first);
+  }
+
+  function goToWeek(by: number) {
+    const nextMonday = addDays(monday, by * 7);
+    const next = nextMonday === currentMonday ? firstDay : nextMonday;
+    setDate(next);
+    setMonth(next.slice(0, 7));
+    setShowHeld(false);
+  }
+
+  const needsDays = style !== "board" || !showHeld;
+  const view = { c, date, days: days ?? {}, locale, today, onSelect: setDate };
+  return (
+    <div className="earnings" lang={locale}>
+      {/* Only the Chinese sticky note uses the handwriting font. */}
+      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+      {locale === "zh" && <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet" />}
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <StyleSwitch c={c} style={style} onChange={chooseStyle} />
+        {style === "desk" ? (
+          <Stepper
+            label={`${new Intl.DateTimeFormat(intlLocale(locale), { year: "numeric", month: "long", timeZone: "UTC" }).format(asDate(`${month}-01`))}`}
+            next={month < lastMonth ? () => goToMonth(1) : undefined}
+            nextLabel={c.nextMonth}
+            previous={month > firstMonth ? () => goToMonth(-1) : undefined}
+            previousLabel={c.previousMonth}
+          />
+        ) : (
+          <Stepper
+            label={`${monthDay(monday)} – ${monthDay(addDays(monday, 4))}`}
+            next={monday.slice(0, 7) <= lastMonth ? () => goToWeek(1) : undefined}
+            nextLabel={c.nextWeek}
+            previous={monday > `${firstMonth}-07` ? () => goToWeek(-1) : undefined}
+            previousLabel={c.previousWeek}
+          />
+        )}
+      </div>
+      {needsDays && !days ? (
+        <Status c={c} failed={failed} onRetry={retry} />
+      ) : style === "desk" ? (
+        <DeskCalendar {...view} mondays={mondays} month={month} />
+      ) : style === "cinema" ? (
+        <Cinema {...view} monday={monday} />
+      ) : (
+        <DepartureBoard {...view} demo={demo} monday={monday} showHeld={showHeld} symbols={symbols} onShowHeld={setShowHeld} />
+      )}
+      <p className="mt-6 px-1 text-[13px] leading-5 text-titanium">{style === "cinema" && `${c.reviews} `}{c.footnote}</p>
+    </div>
   );
-  const requestKey = `${weekStart}|${symbols.join(",")}`;
-  const [state, setState] = useState<{ key: string; week: EarningsWeek | null } | null>(null);
+}
+
+const weekdaysOf = (monday: string) => [0, 1, 2, 3, 4].map((offset) => addDays(monday, offset));
+
+/** Days already seen are kept, so moving between styles and back costs nothing. */
+function useDays(mondays: string[], symbols: string[], demo: boolean) {
+  const [loaded, setLoaded] = useState<DayMap>({});
+  const [failedKey, setFailedKey] = useState("");
+  const from = mondays[0];
+  const weeks = mondays.length;
+  const key = `${from}+${weeks}`;
+  const ready = mondays.every((monday) => monday in loaded);
 
   useEffect(() => {
+    if (ready || failedKey === key) return;
     let cancelled = false;
-    fetch("/api/market/earnings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ weekStart, symbols }),
-    })
-      .then((response) => response.ok ? response.json() as Promise<EarningsWeek> : Promise.reject(new Error(String(response.status))))
-      .then((week) => { if (!cancelled) setState({ key: requestKey, week }); })
-      .catch(() => { if (!cancelled) setState({ key: requestKey, week: null }); });
+    const load = demo
+      ? Promise.resolve({ days: demoEarnings(symbols).days(from, weeks) })
+      : post<{ days: EarningsDay[] }>("/api/market/earnings", { monday: from, weeks, symbols });
+    load
+      .then(({ days }) => { if (!cancelled) setLoaded((current) => ({ ...current, ...Object.fromEntries(days.map((day) => [day.date, day.entries])) })); })
+      .catch(() => { if (!cancelled) setFailedKey(key); });
     return () => { cancelled = true; };
-    // `requestKey` is exactly weekStart plus the held symbols.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestKey]);
+  }, [demo, failedKey, from, key, ready, symbols, weeks]);
 
-  const current = state?.key === requestKey ? state : null;
-  const week = current?.week ?? null;
-  const englishWeek = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }).format(asDate(weekStart)).toUpperCase();
+  return { days: ready ? loaded : null, failed: failedKey === key, retry: () => setFailedKey("") };
+}
 
+const demoEarnings = (symbols: string[]) => createDemoEarnings(easternToday(), mondayOf(easternToday()), symbols);
+
+function Status({ c, failed, onRetry }: { c: Copy; failed: boolean; onRetry: () => void }) {
   return (
-    <div className="space-y-5">
-      <section className="glass-panel apple-card px-4 py-6 sm:px-8 sm:py-8">
-        <div className="flex flex-col items-center text-center">
-          <span className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-[11px] font-semibold tracking-[0.14em] text-titanium">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-            {c.eyebrow}
-          </span>
-          <h2 className="mt-4 text-3xl font-bold tracking-[-0.04em] text-ink sm:text-4xl">
-            {c.title[0]}<span className="text-[var(--accent)]">{c.title[1]}</span>{c.title[2]}
-          </h2>
-          <p className="mt-2 text-sm text-titanium">{c.subtitle}</p>
-        </div>
+    <p className="grid min-h-[360px] place-items-center text-titanium" role="status">
+      <span>
+        {failed ? c.failed : c.loading}
+        {failed && <button className="focus-ring ml-3 font-semibold text-ink underline underline-offset-4" onClick={onRetry} type="button">{c.retry}</button>}
+      </span>
+    </p>
+  );
+}
 
-        <div className="mt-6 flex items-center gap-3">
-          <WeekButton label="‹" onClick={() => setWeekStart(addDays(weekStart, -7))}><ChevronLeft size={18} /></WeekButton>
-          <div className="min-w-0 flex-1 text-center">
-            <p className="text-[11px] font-semibold tracking-[0.24em] text-titanium">FOR THE WEEK BEGINNING {englishWeek}</p>
-            <p className="mt-1 text-sm text-ink sm:text-base">
-              {c.range(weekRange(locale, weekStart), week?.total ?? 0)}
-            </p>
-            {weekStart !== currentWeek && (
-              <button className="focus-ring mt-2 rounded-full px-3 py-1 text-xs font-semibold text-[var(--accent)]" type="button" onClick={() => setWeekStart(currentWeek)}>
-                {c.thisWeek}
+/** Three little objects on the desk; the chosen one is picked up. */
+function StyleSwitch({ c, style, onChange }: { c: Copy; style: EarningsStyle; onChange: (style: EarningsStyle) => void }) {
+  const objects: Record<EarningsStyle, React.ReactNode> = {
+    desk: (
+      <>
+        <path d="M9 10h46v38H9z" fill="#fdfaf1" />
+        <path d="M9 10h46v10H9z" fill="#b3261e" />
+        <path d="M17 6v8m10-8v8m10-8v8m10-8v8" stroke="#9aa1ac" strokeLinecap="round" strokeWidth="3" />
+        <path d="M15 26h6v5h-6zm10 0h6v5h-6zm10 0h6v5h-6zm10 0h6v5h-6zM15 36h6v5h-6zm10 0h6v5h-6zm20 0h6v5h-6z" fill="#dcd3bc" />
+        <circle cx="38" cy="38.5" fill="none" r="5.5" stroke="#c3251d" strokeWidth="2.5" />
+      </>
+    ),
+    cinema: (
+      <>
+        <path d="M6 15h34a4 4 0 0 0 8 0h10v28H48a4 4 0 0 0-8 0H6z" fill="#f0c650" />
+        <path d="M44 22v14" stroke="#7a5c0c" strokeDasharray="3 3" strokeWidth="2" />
+        <path d="m22 20 2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.1-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z" fill="#7d1420" />
+      </>
+    ),
+    board: (
+      <>
+        <rect fill="#15181d" height="34" rx="4" width="54" x="5" y="11" />
+        <rect fill="none" height="33" rx="3.5" stroke="#7d8593" width="53" x="5.5" y="11.5" />
+        <path d="M11 17h8v9h-8zm10 0h8v9h-8zm10 0h8v9h-8zm14 0h8v9h-8zM11 30h8v9h-8zm10 0h8v9h-8zm10 0h8v9h-8zm14 0h8v9h-8z" fill="#3a3f48" />
+        <path d="M13 21.5h4m6 0h4m6 0h4M13 34.5h4m6 0h4m6 0h4" stroke="#ffd65c" strokeWidth="3" />
+        <path d="M47 21.5h4" stroke="#69dd8d" strokeWidth="3" /><path d="M47 34.5h4" stroke="#ff8b83" strokeWidth="3" />
+      </>
+    ),
+  };
+  return (
+    <div aria-label={c.chooseStyle} className="earnings-switch" role="group">
+      {styles.map((item) => (
+        <button aria-pressed={item === style} className="focus-ring" key={item} onClick={() => onChange(item)} type="button">
+          <svg aria-hidden="true" viewBox="0 0 64 54">{objects[item]}</svg>
+          <span>{c.styles[item]}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Stepper({ label, next, nextLabel, previous, previousLabel }: { label: string; next?: () => void; nextLabel: string; previous?: () => void; previousLabel: string }) {
+  const button = "focus-ring grid h-11 w-11 place-items-center rounded-full text-titanium transition hover:bg-[var(--hover)] hover:text-ink disabled:pointer-events-none disabled:opacity-30";
+  return (
+    <div className="flex items-center gap-1">
+      <button aria-label={previousLabel} className={button} disabled={!previous} onClick={previous} title={previousLabel} type="button"><ChevronLeft size={20} /></button>
+      <b aria-live="polite" className="min-w-[132px] text-center font-semibold text-ink">{label}</b>
+      <button aria-label={nextLabel} className={button} disabled={!next} onClick={next} title={nextLabel} type="button"><ChevronRight size={20} /></button>
+    </div>
+  );
+}
+
+type ViewProps = { c: Copy; date: string; days: DayMap; locale: Locale; today: string; onSelect: (date: string) => void };
+
+function DeskCalendar({ c, date, days, locale, mondays, month, today, onSelect }: ViewProps & { mondays: string[]; month: string }) {
+  return (
+    <div className="earnings-desk">
+      <section className="earnings-pad">
+        <div aria-hidden="true" className="earnings-rings" />
+        <div className="mx-1 mb-2.5 flex items-baseline gap-3.5">
+          <h2>{new Intl.DateTimeFormat(intlLocale(locale), { month: "long", timeZone: "UTC" }).format(asDate(`${month}-01`))}</h2>
+          <span className="text-lg">{month.slice(0, 4)}</span>
+          <span className="ml-auto text-right text-sm">{c.circled}</span>
+        </div>
+        <div className="earnings-grid">
+          {weekdaysOf(mondays[0]).map((day) => <p key={day}>{weekdayName(day, locale)}</p>)}
+          {mondays.flatMap(weekdaysOf).map((day) => {
+            const entries = days[day] ?? [];
+            const shown = entries.slice(0, entries.length > 4 ? 3 : 4);
+            return (
+              <button
+                aria-label={`${monthDay(day)} ${weekdayName(day, locale)}, ${c.count(entries.length)}`}
+                aria-pressed={day === date}
+                className={clsx("earnings-day", day === today && "is-today", day < today && "is-past", !day.startsWith(month) && "is-outside")}
+                key={day}
+                onClick={() => onSelect(day)}
+                type="button"
+              >
+                <span className="earnings-number">{day.startsWith(month) ? Number(day.slice(8)) : monthDay(day)}</span>
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                  {shown.map((entry) => (
+                    <span className="relative inline-grid" key={entry.symbol}>
+                      <Logo size={28} symbol={entry.symbol} />
+                      {entry.held && (
+                        <svg aria-hidden="true" className="earnings-circle" preserveAspectRatio="none" viewBox="0 0 54 48">
+                          <path d="M30 3C10 1 2 14 4 27c2 14 17 19 30 16 14-3 19-16 15-27C45 5 31 1 18 6" fill="none" stroke="#c3251d" strokeLinecap="round" strokeWidth="2.6" />
+                        </svg>
+                      )}
+                    </span>
+                  ))}
+                  {entries.length > shown.length && <span className="text-[13px] font-semibold text-[#6b6350]">+{entries.length - shown.length}</span>}
+                </span>
               </button>
-            )}
-          </div>
-          <WeekButton label="›" onClick={() => setWeekStart(addDays(weekStart, 7))}><ChevronRight size={18} /></WeekButton>
+            );
+          })}
         </div>
-
-        {symbols.length > 0 && week && <HeldStrip c={c} locale={locale} week={week} />}
       </section>
+      <StickyNote c={c} date={date} entries={days[date] ?? []} key={date} locale={locale} today={today} />
+    </div>
+  );
+}
 
-      {!current ? (
-        <Notice text={c.loading} />
-      ) : !week ? (
-        <Notice text={c.failed} />
-      ) : (
-        <div className="overflow-x-auto pb-1">
-          <div className="grid grid-cols-1 gap-3 md:min-w-[1080px] md:grid-cols-5">
-            {week.days.map((day) => (
-              <DayCard key={`${weekStart}-${day.date}`} c={c} day={day} isToday={day.date === today} locale={locale} />
+const NOTE_ROWS = 10;
+
+function StickyNote({ c, date, entries, locale, today }: { c: Copy; date: string; entries: EarningsEntry[]; locale: Locale; today: string }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? entries : entries.slice(0, NOTE_ROWS);
+  return (
+    <aside aria-live="polite" className="earnings-note">
+      <h3>{monthDay(date)} {weekdayName(date, locale)}{date === today && ` · ${c.today}`}</h3>
+      {!entries.length && <p className="mt-3">{c.noReports}</p>}
+      {sessions.map((session) => {
+        const rows = shown.filter((entry) => entry.hour === session);
+        return rows.length > 0 && (
+          <section key={session}>
+            <h4>{c.sessions[session]} {(session || date >= today) && <small>{c.hints[session]}</small>}</h4>
+            {rows.map((entry) => (
+              <div className="flex min-h-[42px] items-center gap-2.5" key={entry.symbol}>
+                <Logo size={28} symbol={entry.symbol} />
+                <span className="min-w-0 flex-1 truncate font-semibold" title={entry.symbol}>
+                  {companyName(entry.symbol) ?? entry.symbol}{entry.held && <span aria-label={c.held} role="img"> ★</span>}
+                </span>
+                <Outcome c={c} entry={entry} />
+              </div>
             ))}
-          </div>
+          </section>
+        );
+      })}
+      {entries.length > shown.length && <button className="focus-ring mt-3 min-h-10 font-semibold underline underline-offset-4" onClick={() => setAll(true)} type="button">{c.more(entries.length - shown.length)}</button>}
+    </aside>
+  );
+}
+
+function Outcome({ c, entry }: { c: Copy; entry: EarningsEntry }) {
+  const result = verdict(entry);
+  if (result) return <b className={clsx("whitespace-nowrap font-semibold", tone(entry))} title={`${c.estimate(eps(entry.epsEstimate))} → ${eps(entry.epsActual)}`}>{c[result]}</b>;
+  return <span className="whitespace-nowrap">{entry.epsActual !== null ? c.reported : entry.epsEstimate !== null && c.estimate(eps(entry.epsEstimate))}</span>;
+}
+
+const TICKETS = 8;
+
+function Cinema({ c, date, days, locale, monday, today, onSelect }: ViewProps & { monday: string }) {
+  const week = weekdaysOf(monday);
+  const features = week.flatMap((day) => (days[day] ?? []).filter((entry) => entry.held).map((entry) => ({ ...entry, day })));
+  const entries = days[date] ?? [];
+  return (
+    <>
+      <section className="earnings-marquee">
+        <div>
+          <p>{c.feature}</p>
+          <h2 className={clsx(features.length > 3 && "is-long")}>
+            {features.slice(0, 6).map((entry) => (
+              <span key={entry.symbol}><i>{entry.symbol}</i> {weekdayName(entry.day, locale)}{entry.hour && ` ${c.showings[entry.hour as SessionKey]}`}</span>
+            ))}
+            {features.length > 6 && <span>{c.more(features.length - 6)}</span>}
+            {!features.length && <span>{c.noFeature}</span>}
+          </h2>
         </div>
-      )}
-
-      <p className="px-2 text-center text-xs leading-5 text-titanium">{c.footnote}</p>
-    </div>
+      </section>
+      <div className="earnings-dates">
+        {week.map((day) => (
+          <button aria-pressed={day === date} className="focus-ring" key={day} onClick={() => onSelect(day)} type="button">
+            <b>{day === today ? c.today : weekdayName(day, locale)}</b>
+            {monthDay(day)} · {c.count((days[day] ?? []).length)}
+          </button>
+        ))}
+      </div>
+      {!entries.length && <p className="py-14 text-center text-titanium">{c.noReports}</p>}
+      {sessions.map((session) => {
+        const rows = entries.filter((entry) => entry.hour === session);
+        return rows.length > 0 && <Showing c={c} date={date} entries={rows} key={`${date}${session}`} locale={locale} session={session} today={today} />;
+      })}
+    </>
   );
 }
 
-function WeekButton({ children, label, onClick }: { children: React.ReactNode; label: string; onClick: () => void }) {
+function Showing({ c, date, entries, locale, session, today }: { c: Copy; date: string; entries: EarningsEntry[]; locale: Locale; session: SessionKey; today: string }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? entries : entries.slice(0, TICKETS);
   return (
-    <button aria-label={label} className="focus-ring grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line bg-[var(--surface-raised)] text-ink shadow-[var(--shadow-soft)] transition hover:text-[var(--accent)]" type="button" onClick={onClick}>
-      {children}
-    </button>
-  );
-}
-
-function Notice({ text }: { text: string }) {
-  return <div className="glass-panel apple-card flex h-48 items-center justify-center p-6 text-center text-sm text-titanium">{text}</div>;
-}
-
-function HeldStrip({ c, locale, week }: { c: Copy; locale: Locale; week: EarningsWeek }) {
-  const day = new Intl.DateTimeFormat(intlLocale(locale), { month: "numeric", day: "numeric", weekday: "short", timeZone: "UTC" });
-  return (
-    <div className="mt-6 rounded-2xl border border-[var(--accent)]/40 bg-[var(--surface-muted)] p-4">
-      <p className="text-sm font-semibold text-ink">{c.held}</p>
-      {week.held.length ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {week.held.map((entry) => (
-            <span key={`${entry.symbol}-${entry.date}`} className="inline-flex items-center gap-2 rounded-full border border-line bg-[var(--surface-raised)] py-1 pl-1 pr-3 text-xs text-ink">
-              <Logo className="h-6 w-6 rounded-full" symbol={entry.symbol} />
-              <span className="font-semibold">{entry.symbol}</span>
-              <span className="text-titanium">
-                {day.format(asDate(entry.date))} · {entry.hour === "bmo" ? c.beforeOpen : entry.hour === "amc" ? c.afterClose : c.unannounced}
-              </span>
-              <Surprise c={c} entry={entry} />
-            </span>
-          ))}
-        </div>
-      ) : (
-        <p className="mt-2 text-sm text-titanium">{c.heldNone}</p>
-      )}
-    </div>
-  );
-}
-
-function DayCard({ c, day, isToday, locale }: { c: Copy; day: EarningsWeek["days"][number]; isToday: boolean; locale: Locale }) {
-  const date = asDate(day.date);
-  const localWeekday = new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: "UTC" }).format(date);
-  const englishWeekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(date).toUpperCase();
-  const monthDay = `${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
-
-  return (
-    <section className={clsx("glass-panel relative overflow-hidden rounded-[22px]", isToday && "ring-1 ring-[var(--accent)]/50")}>
-      {isToday && <span className="absolute inset-x-0 top-0 h-1 bg-[var(--accent)]" />}
-      <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-3">
-        <p className="whitespace-nowrap text-sm text-ink">
-          <span className="text-base font-bold">{localWeekday}</span>
-          {localWeekday.toUpperCase() !== englishWeekday && <span className="ml-1.5 text-xs font-semibold tracking-[0.12em] text-titanium">{englishWeekday}</span>}
-          <span className="text-xs font-semibold tracking-[0.08em] text-titanium"> · {monthDay}</span>
-        </p>
-        {isToday && <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[#14110a]">{c.today}</span>}
-      </header>
-      <div className="grid grid-cols-2 divide-x divide-line">
-        <SessionColumn c={c} entries={day.beforeOpen} icon={<Sunrise size={14} />} label={c.beforeOpen} sublabel="BEFORE OPEN" />
-        <SessionColumn c={c} entries={day.afterClose} icon={<Moon size={14} />} label={c.afterClose} sublabel="AFTER CLOSE" />
+    <section className="earnings-showing">
+      <div>
+        <h3>{c.showings[session]}</h3>
+        <p className="text-sm text-titanium">{session && <>{c.sessions[session]}<br /></>}{(session || date >= today) && c.hints[session]}</p>
+      </div>
+      <div className="earnings-tickets">
+        {shown.map((entry) => {
+          const result = verdict(entry);
+          return (
+            <article className={clsx("earnings-ticket", entry.held && "is-held")} key={entry.symbol}>
+              <div>
+                <Logo size={42} symbol={entry.symbol} />
+                <span className="min-w-0">
+                  <b>{entry.symbol}</b>
+                  {companyName(entry.symbol) && <span>{companyName(entry.symbol)}</span>}
+                  {entry.epsEstimate !== null && <span>{c.estimate(eps(entry.epsEstimate))}</span>}
+                </span>
+              </div>
+              <span className="earnings-stub">{entry.held ? c.yourTicket : weekdayName(date, locale)}</span>
+              {(result === "beat" || result === "miss") && <span className={clsx("earnings-review", tone(entry))}>{result === "beat" ? c.good : c.bad}</span>}
+            </article>
+          );
+        })}
+        {entries.length > shown.length && <button className="focus-ring min-h-11 justify-self-start self-center px-3 font-semibold text-titanium hover:text-ink" onClick={() => setAll(true)} type="button">{c.more(entries.length - shown.length)}</button>}
       </div>
     </section>
   );
 }
 
-function SessionColumn({ c, entries, icon, label, sublabel }: { c: Copy; entries: EarningsEntry[]; icon: React.ReactNode; label: string; sublabel: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? entries : entries.slice(0, VISIBLE);
+const BOARD_ROWS = 12;
+
+function DepartureBoard({ c, date, days, demo, locale, monday, showHeld, symbols, today, onSelect, onShowHeld }: ViewProps & {
+  demo: boolean; monday: string; showHeld: boolean; symbols: string[]; onShowHeld: (show: boolean) => void;
+}) {
+  const [held, setHeld] = useState<HeldEarnings[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [allFor, setAllFor] = useState("");
+
+  useEffect(() => {
+    if (!showHeld || held || failed) return;
+    let cancelled = false;
+    const load = demo || !symbols.length
+      ? Promise.resolve({ items: demo ? demoEarnings(symbols).held : [] })
+      : post<{ items: HeldEarnings[] }>("/api/market/earnings/holdings", { symbols });
+    load.then(({ items }) => { if (!cancelled) setHeld(items); }).catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [demo, failed, held, showHeld, symbols]);
+
+  const list = showHeld ? held : (days[date] ?? []).map((entry) => ({ ...entry, date, daysAway: Math.round((Date.parse(date) - Date.parse(today)) / 86400000) }));
+  const view = showHeld ? "held" : date;
+  const shown = allFor === view ? list : list?.slice(0, BOARD_ROWS);
+  const status = (item: HeldEarnings) => {
+    const result = verdict(item);
+    if (result) return c[result];
+    if (item.epsActual !== null || item.daysAway < 0) return c.reported;
+    return item.daysAway === 0 ? c.today : item.daysAway === 1 ? c.tomorrow : c.inDays(item.daysAway);
+  };
   return (
-    <div className="flex flex-col gap-2 p-2.5">
-      <div className="pb-1 text-center">
-        <p className="flex items-center justify-center gap-1 text-xs font-semibold text-titanium">{icon}{label}</p>
-        <p className="mt-0.5 text-[9px] font-semibold tracking-[0.16em] text-titanium/70">{sublabel}</p>
+    <section className={clsx("earnings-board", showHeld && "is-held")}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2>{c.board}</h2>
+        <div className="earnings-filter">
+          <button aria-pressed={showHeld} className="focus-ring" onClick={() => onShowHeld(true)} type="button">{c.mine}</button>
+          {weekdaysOf(monday).map((day) => (
+            <button aria-pressed={!showHeld && day === date} className="focus-ring" key={day} onClick={() => { onSelect(day); onShowHeld(false); }} type="button">
+              {day === today ? c.today : weekdayName(day, locale)}
+            </button>
+          ))}
+        </div>
       </div>
-      {entries.length === 0 && <p className="py-3 text-center text-sm text-titanium">—</p>}
-      {shown.map((entry) => <CompanyTile key={entry.symbol} c={c} entry={entry} />)}
-      {entries.length > VISIBLE && !expanded && (
-        <button className="focus-ring flex items-center justify-center gap-1 rounded-xl border border-line py-1.5 text-[11px] font-semibold text-titanium hover:text-ink" type="button" onClick={() => setExpanded(true)}>
-          <ChevronDown size={12} />
-          {c.more(entries.length - VISIBLE)}
-        </button>
+      {!shown ? (
+        <p className="grid min-h-[260px] place-items-center text-[#aab0ba]" role="status">
+          <span>{failed ? c.failed : c.loading}{failed && <button className="focus-ring ml-3 font-semibold text-[#ffd65c] underline underline-offset-4" onClick={() => setFailed(false)} type="button">{c.retry}</button>}</span>
+        </p>
+      ) : !shown.length ? (
+        <p className="grid min-h-[260px] place-items-center text-[#aab0ba]">{showHeld ? c.noHeld : c.noReports}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table key={view}>
+            <thead><tr>{c.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+            <tbody>
+              {shown.map((item, row) => (
+                <tr className={clsx(item.held && "is-held")} key={`${item.symbol}${item.date}`}>
+                  <td><Flaps row={row} text={monthDay(item.date)} /></td>
+                  <td><Flaps row={row} text={item.symbol} /></td>
+                  <td className="earnings-company">{companyName(item.symbol) ?? item.symbol}</td>
+                  <td>{c.sessions[item.hour === "bmo" || item.hour === "amc" ? item.hour : ""]}{item.hour && <small>{c.hints[item.hour as SessionKey]}</small>}</td>
+                  <td>{eps(item.epsEstimate)}</td>
+                  <td>{item.epsActual !== null && eps(item.epsActual)}</td>
+                  <td className={clsx(verdict(item) ? tone(item) : item.daysAway >= 0 && item.daysAway < 2 && "text-[#ffd65c]")}>{status(item)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-    </div>
+      {list && shown && list.length > shown.length && <button className="focus-ring mt-2 min-h-11 px-2 font-semibold text-[#ffd65c]" onClick={() => setAllFor(view)} type="button">{c.more(list.length - shown.length)}</button>}
+    </section>
   );
 }
 
-function CompanyTile({ c, entry }: { c: Copy; entry: EarningsEntry }) {
-  const eps = (value: number | null) => value === null ? "—" : value.toFixed(2);
+const FLAPS = 5;
+
+function Flaps({ row, text }: { row: number; text: string }) {
   return (
-    <div
-      className={clsx(
-        "relative flex h-[72px] flex-col items-center justify-center gap-1 rounded-xl border bg-[var(--surface-raised)] px-1.5 shadow-[var(--shadow-soft)]",
-        entry.held ? "border-[var(--accent)] ring-1 ring-[var(--accent)]/40" : "border-line",
-      )}
-      title={`${entry.symbol} · Q${entry.quarter} ${entry.year} · ${c.eps(eps(entry.epsEstimate), entry.epsActual === null ? null : eps(entry.epsActual))}`}
-    >
-      <Logo className="h-8 w-8 shrink-0 rounded-lg" symbol={entry.symbol} />
-      <p className="max-w-full truncate text-[12px] font-bold tracking-[-0.01em] text-ink">{entry.symbol}</p>
-      <Surprise c={c} compact entry={entry} />
-      {entry.held && <span className="absolute -top-2 right-1.5 rounded-full bg-[var(--accent)] px-1.5 text-[9px] font-bold leading-4 text-[#14110a]">{c.heldTag}</span>}
-    </div>
-  );
-}
-
-function Surprise({ c, compact = false, entry }: { c: Copy; compact?: boolean; entry: EarningsEntry }) {
-  if (entry.epsActual === null || entry.epsEstimate === null || entry.epsActual === entry.epsEstimate) return null;
-  const beat = entry.epsActual > entry.epsEstimate;
-  const label = beat ? c.beat : c.miss;
-  return compact ? (
-    <span aria-label={label} className={clsx("absolute left-1.5 top-1 text-[10px] font-bold", beat ? "text-mint" : "text-rose")} title={label}>{beat ? "▲" : "▼"}</span>
-  ) : (
-    <span className={clsx("text-[10px] font-semibold", beat ? "text-mint" : "text-rose")}>{beat ? "▲" : "▼"} {label}</span>
+    <span className="earnings-flaps">
+      <span className="sr-only">{text}</span>
+      {[...text.padEnd(FLAPS)].map((letter, index) => (
+        <i aria-hidden="true" key={index} style={{ animationDelay: `${row * 40 + index * 28}ms` }}>{letter.trim()}</i>
+      ))}
+    </span>
   );
 }
 
@@ -374,12 +486,13 @@ const logoSources = (symbol: string) => [
   `https://financialmodelingprep.com/image-stock/${encodeURIComponent(symbol)}.png`,
 ];
 
-function Logo({ className, symbol }: { className: string; symbol: string }) {
+function Logo({ size, symbol }: { size: number; symbol: string }) {
   const [attempt, setAttempt] = useState(0);
-  const sources = logoSources(symbol);
-  if (attempt >= sources.length) {
-    return <span className={clsx(className, "grid place-items-center bg-[var(--surface-muted)] text-[10px] font-bold text-titanium")}>{symbol.slice(0, 2)}</span>;
+  const source = logoSources(symbol)[attempt];
+  const box = { width: size, height: size, borderRadius: size * 0.22 };
+  if (!source) {
+    return <span aria-hidden="true" className="grid shrink-0 place-items-center bg-[#dfe3ea] font-bold text-[#333]" style={{ ...box, fontSize: size * 0.34 }}>{symbol.slice(0, 2)}</span>;
   }
   // eslint-disable-next-line @next/next/no-img-element -- external logos with a fallback chain; next/image would need every host whitelisted
-  return <img alt="" className={clsx(className, "object-contain")} loading="lazy" src={sources[attempt]} onError={() => setAttempt((value) => value + 1)} />;
+  return <img alt="" className="shrink-0 bg-white object-contain" loading="lazy" src={source} style={box} onError={() => setAttempt((value) => value + 1)} />;
 }

@@ -2,6 +2,8 @@
 
 import { queueFlowActivity } from "@/lib/flow-activity";
 import { CashflowFlow } from "@/components/cashflow-flow";
+import { DeskStyleSwitch, LedgerDesk } from "@/components/ledger-desk";
+import { deskCopy, deskStyles, type DeskStyle } from "@/lib/ledger-desk-copy";
 import { financialCopy } from "@/components/financial-summary-copy";
 import { FxStatus, fxCopy } from "@/components/fx-status";
 import { FX_CACHE_KEY, parseFxCache } from "@/lib/market/fx";
@@ -12,10 +14,8 @@ import {
   BarChart3,
   CalendarDays,
   Car,
-  ChevronDown,
   ChevronRight,
   CircleDollarSign,
-  CreditCard,
   Ellipsis,
   Gamepad2,
   Gift,
@@ -24,29 +24,23 @@ import {
   HeartPulse,
   House,
   LineChart as LineChartIcon,
-  Globe2,
   Languages,
   LayoutDashboard,
   ListChecks,
   LogOut,
-  Maximize2,
-  Music,
-  Pencil,
   Plus,
-  Play,
   ReceiptText,
   RefreshCw,
   Settings,
-  ShieldCheck,
   ShoppingBag,
   Trash2,
-  TrendingDown,
   TrendingUp,
   Utensils,
   WalletCards,
   BriefcaseBusiness,
   X,
 } from "lucide-react";
+import { SettingsPage } from "@/components/settings-page";
 import {
   Bar,
   BarChart,
@@ -61,52 +55,40 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { PieLabelRenderProps } from "recharts";
 import clsx from "clsx";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
-import { WalletTracker } from "@/components/wallet-tracker";
-import { HoldingsImport } from "@/components/holdings-import";
+import { HoldingsRecord, localToday } from "@/components/holdings-record";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { MobilePortfolioApp } from "@/components/mobile-portfolio-app";
-import { HoldingBubbles } from "@/components/holding-bubbles";
 import { GainCoverageWarning } from "@/components/gain-coverage-warning";
-import { formatHoldingQuantity, formatTaiwanShares, HoldingFacts } from "@/components/holding-facts";
-import { HoldingForm } from "@/components/holding-form";
-import { BacktestCard } from "@/components/backtest-card";
+import { StampAlbum } from "@/components/stamp-album";
+import { FinanceView } from "@/components/finance-view";
+import { HealthReport } from "@/components/health-report";
 import { EarningsCalendar } from "@/components/earnings-calendar";
 import { DesktopHome } from "@/components/desktop-home";
 import { InfoTip } from "@/components/info-tip";
 import {
-  InvestmentHistoryPanel,
-  InvestmentPerformancePanel,
-  InvestmentSaleModal,
   getQuantityDecreaseHelp,
-  getRecordSaleLabel,
 } from "@/components/investment-ledger";
 import { MoneyProvider, useMoney } from "@/components/money-context";
 import { LedgerCurrencySelect, SaveToast } from "@/components/ledger-ui";
-import { ApplePayAutoLog } from "@/components/apple-pay-autolog";
-import { createLedgerMoney, createMoney, formatCurrencyBuckets, formatCurrentPrice, type MoneyFmt } from "@/lib/money";
+import { createLedgerMoney, createMoney, formatCurrencyBuckets, type MoneyFmt } from "@/lib/money";
 import { createDemoData } from "@/lib/demo-data";
 import { BiometricLock } from "@/components/biometric-lock";
 import { authenticate, isBiometricAvailable, isNativePlatform } from "@/lib/biometric";
+import { dateForDay } from "@/lib/card-reminders";
+import { requestNotificationPermission, syncCardReminders } from "@/lib/notifications";
 import { hapticSuccess, tapMedium } from "@/lib/haptics";
-import { requestNotificationPermission, syncReminders } from "@/lib/notifications";
 import {
   aggregateHoldingsForOverview,
-  buildFinancialHealthNotes,
   currencyAmountToUsd,
   currencyBucketTotal,
-  currencyBucketsToUsd,
   currencySymbols,
   emptyCurrencyBuckets,
   enrichHoldings,
-  formatHealthRatio,
-  formatPercent,
   getMonthlyCashflowOverview,
   getInvestmentPerformance,
   getPortfolioTotals,
-  groupBy,
   isSameMonth,
   parseDateOnly,
   resolveAssetType,
@@ -115,10 +97,11 @@ import {
   type CurrencyFxInput,
   type MonthlyCashflowOverview,
 } from "@/lib/calculations";
+import { localDateKey } from "@/lib/payment-schedule";
 import { AppLoader } from "@/components/app-loader";
 import { getDictionary, isLocale, localeNames, localeOrder, tx } from "@/lib/i18n";
 import { supportedCurrencies, totalBudgetCategory } from "@/lib/types";
-import type { AssetType, CashflowTransaction, CashflowTransactionInput, CashflowType, Currency, Debt, DebtInput, DebtType, EnrichedHolding, Holding, HoldingInput, InvestmentSaleInput, InvestmentTransaction, Locale, MarketResponse, MonthlyBudget, MonthlyBudgetInput, RecurringExpense, RecurringExpenseInput } from "@/lib/types";
+import type { CashflowTransaction, CashflowTransactionInput, CashflowType, Currency, Debt, DebtInput, EnrichedHolding, Holding, HoldingInput, InvestmentSaleInput, InvestmentTransaction, Locale, MarketResponse, MonthlyBudget, MonthlyBudgetInput, RecurringExpense, RecurringExpenseInput } from "@/lib/types";
 
 type Tab = "dashboard" | "holdings" | "quantities" | "cashflow" | "financialHealth" | "charts" | "analysis" | "earnings" | "settings";
 
@@ -229,33 +212,6 @@ const cashflowCategoryIcons = {
   transport: Car,
 };
 
-const recurringCategories = [
-  { id: "subscription", en: "Subscription", zh: "訂閱" },
-  { id: "rent", en: "Rent", zh: "房租" },
-  { id: "mortgage", en: "Mortgage", zh: "房貸" },
-  { id: "insurance", en: "Insurance", zh: "保險" },
-  { id: "utilities", en: "Utilities", zh: "水電網路" },
-  { id: "phone", en: "Phone", zh: "手機費" },
-  { id: "loan_payment", en: "Loan payment", zh: "貸款付款" },
-  { id: "membership", en: "Membership", zh: "會員費" },
-  { id: "other_recurring", en: "Other", zh: "其他固定支出" },
-];
-
-const subscriptionUsageStatuses = [
-  { id: "active", en: "Using it", zh: "有在使用" },
-  { id: "rarely_used", en: "Rarely used", zh: "很少使用" },
-  { id: "consider_canceling", en: "Consider canceling", zh: "可考慮取消" },
-] as const;
-
-const debtTypes: Array<{ id: DebtType; en: string; zh: string }> = [
-  { id: "mortgage", en: "Mortgage", zh: "房貸" },
-  { id: "car_loan", en: "Car loan", zh: "車貸" },
-  { id: "student_loan", en: "Student loan", zh: "學貸" },
-  { id: "credit_card", en: "Credit card", zh: "信用卡" },
-  { id: "personal_loan", en: "Personal loan", zh: "私人借款" },
-  { id: "other", en: "Other", zh: "其他" },
-];
-
 const chartColors = [
   "rgb(var(--blue))",
   "rgb(var(--mint))",
@@ -325,12 +281,13 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
   const [notice, setNotice] = useState("");
   const [savingCashflow, setSavingCashflow] = useState(false);
   const savingCashflowRef = useRef(false);
+  const savingBillRef = useRef(false);
   const [savingHolding, setSavingHolding] = useState(false);
   const savingHoldingRef = useRef(false);
   const [biometricLock, setBiometricLock] = useState(false);
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [nativePlatform, setNativePlatform] = useState(false);
-  const [paymentReminders, setPaymentReminders] = useState(false);
+  const [cardReminders, setCardReminders] = useState(false);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
   const priceRequestId = useRef(0);
 
   useEffect(() => {
@@ -347,7 +304,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     isBiometricAvailable().then(setBiometricAvailable);
     setBiometricLock(window.localStorage.getItem("biometricLock") === "on");
     setNativePlatform(isNativePlatform());
-    setPaymentReminders(window.localStorage.getItem("paymentReminders") === "on");
+    setCardReminders(window.localStorage.getItem("cardReminders") === "on");
   }, []);
 
   async function changeBiometricLock(next: boolean) {
@@ -359,19 +316,19 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     window.localStorage.setItem("biometricLock", next ? "on" : "off");
   }
 
-  async function changePaymentReminders(next: boolean) {
-    if (next) {
-      const granted = await requestNotificationPermission();
-      if (!granted) return;
-    }
-    setPaymentReminders(next);
-    window.localStorage.setItem("paymentReminders", next ? "on" : "off");
+  /** False when the phone refuses notifications. */
+  async function changeCardReminders(next: boolean) {
+    if (next && !(await requestNotificationPermission())) return false;
+    setCardReminders(next);
+    window.localStorage.setItem("cardReminders", next ? "on" : "off");
+    return true;
   }
 
   useEffect(() => {
-    if (!nativePlatform || demo) return;
-    syncReminders(recurringExpenses, debts, locale, paymentReminders);
-  }, [debts, demo, locale, nativePlatform, paymentReminders, recurringExpenses]);
+    // Until the debts are in, an empty list would wipe the reminders already set.
+    if (demo || loading) return;
+    syncCardReminders(debts, locale, cardReminders);
+  }, [cardReminders, debts, demo, loading, locale]);
 
   const applyDefaultFormCurrency = useCallback((nextCurrency: Currency) => {
     if (!editingCashflowId) setCashflowForm((current) => ({ ...current, currency: nextCurrency }));
@@ -715,8 +672,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     () => getInvestmentPerformance(enriched, investmentTransactions, market?.fx ?? 1 / 32),
     [enriched, investmentTransactions, market],
   );
-  const assetMix = useMemo(() => groupBy(enriched, (holding) => holding.asset_type), [enriched]);
-  const currencyMix = useMemo(() => groupBy(enriched, (holding) => holding.cost_currency), [enriched]);
   const editingHolding = useMemo(
     () => holdings.find((holding) => holding.id === editingId) ?? null,
     [editingId, holdings],
@@ -775,7 +730,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       symbol: holding.symbol,
       name: holding.name,
       quantity: String(holding.quantity),
-      average_cost: String(holding.average_cost),
+      average_cost: holding.cost_known === false ? "" : String(holding.average_cost),
       break_even_price: holding.break_even_price == null
         ? ""
         : String(holding.break_even_price),
@@ -856,6 +811,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
   }
 
   function resetForm() {
+    setError("");
     setEditingId(null);
     setForm(emptyForm);
   }
@@ -865,7 +821,8 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     setCashflowForm({
       ...emptyCashflowForm,
       currency: ledgerCurrency,
-      transaction_date: new Date().toISOString().slice(0, 10),
+      // The UTC date is still yesterday during a morning in Asia.
+      transaction_date: localDateKey(new Date()),
     });
   }
 
@@ -897,7 +854,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     });
   }
 
-  async function saveHolding(event: React.FormEvent<HTMLFormElement>): Promise<boolean> {
+  async function saveHolding(event: React.FormEvent<HTMLFormElement>, purchaseDate?: string): Promise<boolean> {
     event.preventDefault();
     // A repeated tap would merge the same quantity into the position twice.
     if (savingHoldingRef.current) return false;
@@ -905,14 +862,45 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     setSavingHolding(true);
     setError("");
     try {
-      return await persistHolding();
+      return await persistHolding(purchaseDate);
     } finally {
       savingHoldingRef.current = false;
       setSavingHolding(false);
     }
   }
 
-  async function persistHolding(): Promise<boolean> {
+  /** The database stamps a purchase with today; move it to the day it happened. */
+  async function datePurchase(holdingId: string, purchaseDate: string) {
+    if (!supabase) return false;
+    const { data: latest } = await supabase
+      .from("investment_transactions")
+      .select("id, transaction_date")
+      .eq("holding_id", holdingId)
+      .eq("transaction_type", "buy")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (latest?.transaction_date === purchaseDate) return true;
+    if (!latest) return false;
+    const { data: dated } = await supabase
+      .from("investment_transactions")
+      .update({ transaction_date: purchaseDate })
+      .eq("id", latest.id)
+      .select("id");
+    return Boolean(dated?.length);
+  }
+
+  async function finishPurchase(holdingId: string, purchaseDate?: string) {
+    const dated = !purchaseDate || await datePurchase(holdingId, purchaseDate);
+    hapticSuccess();
+    setNotice(savedNotice(locale, "holding"));
+    resetForm();
+    await loadHoldings();
+    // The trade itself is saved, so only a date the user chose is worth a warning.
+    if (!dated && purchaseDate !== localToday()) setError(purchaseDateWarning[locale]);
+  }
+
+  async function persistHolding(purchaseDate?: string): Promise<boolean> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Changes are not saved."));
       return false;
@@ -930,13 +918,6 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       ? null
       : Number(breakEvenInput);
     const breakEvenPrice = parsedBreakEvenPrice;
-    if (form.quantity === "" || form.average_cost === "") {
-      setForm((current) => ({
-        ...current,
-        quantity: current.quantity || "0",
-        average_cost: current.average_cost || "0",
-      }));
-    }
     if (!Number.isFinite(quantity) || !Number.isFinite(averageCost)) {
       setError("Quantity and average cost must be valid numbers.");
       return false;
@@ -1048,10 +1029,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           return false;
         }
 
-        hapticSuccess();
-    setNotice(savedNotice(locale, editingId ? "updated" : "holding"));
-        resetForm();
-        await loadHoldings();
+        await finishPurchase(existing.id, purchaseDate);
         return true;
       }
     }
@@ -1060,14 +1038,19 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       ? supabase.from("holdings").update(payload).eq("id", editingId)
       : supabase.from("holdings").insert(payload);
 
-    const { error: saveError } = await query;
+    const { data: saved, error: saveError } = await query.select("id").single();
     if (saveError) {
       setError(saveError.message);
       return false;
     }
 
+    if (!editingId) {
+      await finishPurchase(saved.id, purchaseDate);
+      return true;
+    }
+
     hapticSuccess();
-    setNotice(savedNotice(locale, editingId ? "updated" : "holding"));
+    setNotice(savedNotice(locale, "updated"));
     resetForm();
     await loadHoldings();
     return true;
@@ -1099,24 +1082,31 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     }
 
     hapticSuccess();
+    setError("");
+    setNotice(savedNotice(locale, "sale"));
     await loadHoldings();
   }
 
   async function saveCashflowTransaction(event: React.FormEvent<HTMLFormElement>): Promise<boolean> {
     event.preventDefault();
+    return await saveCashflowRecord(cashflowForm) !== false;
+  }
+
+  /** Resolves to the saved record's id, or false when nothing was saved. */
+  async function saveCashflowRecord(record: CashflowTransactionInput): Promise<string | false> {
     // A slow save invites repeated taps; without this each tap inserted another copy.
     if (savingCashflowRef.current) return false;
     savingCashflowRef.current = true;
     setSavingCashflow(true);
     try {
-      return await persistCashflowTransaction();
+      return await persistCashflowTransaction(record);
     } finally {
       savingCashflowRef.current = false;
       setSavingCashflow(false);
     }
   }
 
-  async function persistCashflowTransaction(): Promise<boolean> {
+  async function persistCashflowTransaction(record: CashflowTransactionInput): Promise<string | false> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Changes are not saved."));
       return false;
@@ -1126,7 +1116,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       return false;
     }
 
-    const amount = Number(cashflowForm.amount || 0);
+    const amount = Number(record.amount || 0);
     if (!Number.isFinite(amount) || amount <= 0) {
       setError(tx(locale, "Amount must be greater than 0."));
       return false;
@@ -1134,14 +1124,14 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
 
     const payload = {
       user_id: userId,
-      transaction_type: cashflowForm.transaction_type,
+      transaction_type: record.transaction_type,
       amount,
-      currency: cashflowForm.currency,
-      category: cashflowForm.category,
-      description: cashflowForm.description.trim() || getCategoryLabel(cashflowForm.category, locale),
-      transaction_date: cashflowForm.transaction_date,
-      payment_method: cashflowForm.payment_method.trim() || null,
-      notes: cashflowForm.notes.trim() || null,
+      currency: record.currency,
+      category: record.category,
+      description: record.description.trim() || getCategoryLabel(record.category, locale),
+      transaction_date: record.transaction_date,
+      payment_method: record.payment_method.trim() || null,
+      notes: record.notes.trim() || null,
     };
 
     const query = editingCashflowId
@@ -1154,61 +1144,75 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       return false;
     }
 
-    if (!editingCashflowId && saved) queueFlowActivity(saved.id);
+    if (!editingCashflowId) queueFlowActivity(saved.id);
 
     setError("");
-    setNotice(savedNotice(locale, editingCashflowId ? "updated" : cashflowForm.transaction_type));
+    setNotice(savedNotice(locale, editingCashflowId ? "updated" : record.transaction_type));
     hapticSuccess();
     resetCashflowForm();
     await loadHoldings();
-    return true;
+    return saved.id;
   }
 
-  async function saveRecurringExpense(event: React.FormEvent<HTMLFormElement>) {
+  function saveRecurringExpense(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    return saveRecurringRecord(recurringForm, editingRecurringId);
+  }
+
+  async function saveRecurringRecord(record: RecurringExpenseInput, id: string | null): Promise<boolean> {
+    if (savingBillRef.current) return false;
+    savingBillRef.current = true;
+    try {
+      return await persistRecurringRecord(record, id);
+    } finally {
+      savingBillRef.current = false;
+    }
+  }
+
+  async function persistRecurringRecord(record: RecurringExpenseInput, id: string | null): Promise<boolean> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Changes are not saved."));
-      return;
+      return false;
     }
     if (!supabase || !userId) {
       setError("Supabase is not ready.");
-      return;
+      return false;
     }
 
-    const amount = Number(recurringForm.amount || 0);
-    const reminderDays = Number(recurringForm.reminder_days || 0);
+    const amount = Number(record.amount || 0);
+    const reminderDays = Number(record.reminder_days || 0);
     if (!Number.isFinite(amount) || amount <= 0) {
       setError(tx(locale, "Amount must be greater than 0."));
-      return;
+      return false;
     }
     if (!Number.isInteger(reminderDays) || reminderDays < 0 || reminderDays > 60) {
       setError(tx(locale, "Reminder days must be an integer from 0 to 60."));
-      return;
+      return false;
     }
 
     const payload = {
       user_id: userId,
-      name: recurringForm.name.trim(),
+      name: record.name.trim(),
       amount,
-      currency: recurringForm.currency,
-      category: recurringForm.category,
-      frequency: recurringForm.frequency,
-      next_due_date: recurringForm.next_due_date,
-      payment_method: recurringForm.payment_method.trim() || null,
-      is_active: recurringForm.is_active,
-      is_subscription: recurringForm.is_subscription,
-      usage_status: recurringForm.usage_status,
+      currency: record.currency,
+      category: record.category,
+      frequency: record.frequency,
+      next_due_date: record.next_due_date,
+      payment_method: record.payment_method.trim() || null,
+      is_active: record.is_active,
+      is_subscription: record.is_subscription,
+      usage_status: record.usage_status,
       reminder_days: reminderDays,
-      notes: recurringForm.notes.trim() || null,
+      notes: record.notes.trim() || null,
     };
 
     if (!payload.name) {
       setError(tx(locale, "Please enter a recurring expense name."));
-      return;
+      return false;
     }
 
-    const query = editingRecurringId
-      ? supabase.from("recurring_expenses").update(payload).eq("id", editingRecurringId)
+    const query = id
+      ? supabase.from("recurring_expenses").update(payload).eq("id", id)
       : supabase.from("recurring_expenses").insert(payload);
 
     const { error: saveError } = await query;
@@ -1216,60 +1220,78 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       setError(saveError.message.includes("is_subscription") || saveError.message.includes("usage_status") || saveError.message.includes("reminder_days")
         ? "Please run supabase/migrations/0007_subscription_management.sql in Supabase SQL Editor."
         : saveError.message);
-      return;
+      return false;
     }
 
+    setError("");
+    setNotice(savedNotice(locale, id ? "updated" : "added"));
+    hapticSuccess();
     resetRecurringForm();
     await loadHoldings();
+    return true;
   }
 
-  async function saveDebt(event: React.FormEvent<HTMLFormElement>) {
+  function saveDebt(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    return saveDebtRecord(debtForm, editingDebtId);
+  }
+
+  async function saveDebtRecord(record: DebtInput, id: string | null): Promise<boolean> {
+    if (savingBillRef.current) return false;
+    savingBillRef.current = true;
+    try {
+      return await persistDebtRecord(record, id);
+    } finally {
+      savingBillRef.current = false;
+    }
+  }
+
+  async function persistDebtRecord(record: DebtInput, id: string | null): Promise<boolean> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Changes are not saved."));
-      return;
+      return false;
     }
     if (!supabase || !userId) {
       setError("Supabase is not ready.");
-      return;
+      return false;
     }
 
-    const originalPrincipal = Number(debtForm.original_principal || 0);
-    const remainingPrincipal = Number(debtForm.remaining_principal || 0);
-    const interestRate = Number(debtForm.interest_rate || 0);
-    const minimumPayment = Number(debtForm.minimum_payment || 0);
+    const originalPrincipal = Number(record.original_principal || 0);
+    const remainingPrincipal = Number(record.remaining_principal || 0);
+    const interestRate = Number(record.interest_rate || 0);
+    const minimumPayment = Number(record.minimum_payment || 0);
 
     if (!Number.isFinite(originalPrincipal) || !Number.isFinite(remainingPrincipal) || !Number.isFinite(interestRate) || !Number.isFinite(minimumPayment)) {
       setError(tx(locale, "Principal, interest rate, and payment must be valid numbers."));
-      return;
+      return false;
     }
     if (remainingPrincipal < 0 || originalPrincipal < 0 || interestRate < 0 || minimumPayment < 0) {
       setError(tx(locale, "Debt amounts, interest rate, and payment cannot be negative."));
-      return;
+      return false;
     }
 
     const payload = {
       user_id: userId,
-      name: debtForm.name.trim(),
-      debt_type: debtForm.debt_type,
+      name: record.name.trim(),
+      debt_type: record.debt_type,
       original_principal: originalPrincipal,
       remaining_principal: remainingPrincipal,
-      currency: debtForm.currency,
+      currency: record.currency,
       interest_rate: interestRate,
       minimum_payment: minimumPayment,
-      next_payment_date: debtForm.next_payment_date,
-      lender: debtForm.lender.trim() || null,
-      is_active: debtForm.is_active,
-      notes: debtForm.notes.trim() || null,
+      next_payment_date: record.next_payment_date,
+      lender: record.lender.trim() || null,
+      is_active: record.is_active,
+      notes: record.notes.trim() || null,
     };
 
     if (!payload.name) {
       setError(tx(locale, "Please enter a debt name."));
-      return;
+      return false;
     }
 
-    const query = editingDebtId
-      ? supabase.from("debts").update(payload).eq("id", editingDebtId)
+    const query = id
+      ? supabase.from("debts").update(payload).eq("id", id)
       : supabase.from("debts").insert(payload);
 
     const { error: saveError } = await query;
@@ -1277,11 +1299,41 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       setError(saveError.message.includes("debts")
         ? "Please run supabase/migrations/0008_debts.sql in Supabase SQL Editor."
         : saveError.message);
-      return;
+      return false;
     }
 
+    setError("");
+    setNotice(savedNotice(locale, id ? "updated" : "added"));
+    hapticSuccess();
     resetDebtForm();
     await loadHoldings();
+    return true;
+  }
+
+  async function saveCard(day: number, card: { id: string } | { name: string }) {
+    if (demo) {
+      setError(tx(locale, "Demo mode is read-only. Changes are not saved."));
+      return false;
+    }
+    if (!supabase || !userId) return false;
+    const next_payment_date = dateForDay(day, new Date());
+    const { error: saveError } = "id" in card
+      ? await supabase.from("debts").update({ next_payment_date }).eq("id", card.id)
+      : await supabase.from("debts").insert({
+        user_id: userId,
+        name: card.name,
+        debt_type: "credit_card",
+        original_principal: 0,
+        remaining_principal: 0,
+        currency: ledgerCurrency,
+        next_payment_date,
+      });
+    if (saveError) {
+      setError(saveError.message);
+      return false;
+    }
+    await loadHoldings();
+    return true;
   }
 
   async function saveMonthlyBudget(event: React.FormEvent<HTMLFormElement>) {
@@ -1366,7 +1418,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     await loadHoldings();
   }
 
-  async function deleteCashflowTransaction(id: string): Promise<boolean> {
+  async function deleteCashflowTransaction(id: string, ask = true): Promise<boolean> {
     if (demo) {
       setError(tx(locale, "Demo mode is read-only. Nothing was deleted."));
       return false;
@@ -1375,7 +1427,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
       return false;
     }
     const transaction = cashflowTransactions.find((item) => item.id === id);
-    if (!window.confirm(deleteConfirmCopy(locale, transaction?.description ?? ""))) return false;
+    if (ask && !window.confirm(deleteConfirmCopy(locale, transaction?.description ?? ""))) return false;
     const { error: deleteError } = await supabase.from("cashflow_transactions").delete().eq("id", id);
     if (deleteError) {
       setError(deleteError.message);
@@ -1490,13 +1542,14 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
     return (
       <BiometricLock demo={demo} enabled={biometricLock} locale={locale}>
       <MobilePortfolioApp
+        cardReminders={cardReminders}
+        nativePlatform={nativePlatform}
+        onCardRemindersChange={changeCardReminders}
+        onSaveCard={saveCard}
         fxStatus={<FxStatus fx={market.fx} locale={locale} failed={fxRefreshFailed} />}
         biometricAvailable={biometricAvailable}
         biometricLock={biometricLock}
-        nativePlatform={nativePlatform}
-        paymentReminders={paymentReminders}
         onBiometricLockChange={changeBiometricLock}
-        onPaymentRemindersChange={changePaymentReminders}
         budgets={monthlyBudgets}
         cashflowForm={cashflowForm}
         debtForm={debtForm}
@@ -1546,7 +1599,7 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
         onResetDebt={resetDebtForm}
         onResetHolding={resetForm}
         onResetRecurring={resetRecurringForm}
-        onSaveCashflow={saveCashflowTransaction}
+        onSaveCashflow={saveCashflowRecord}
         onSaveDebt={saveDebt}
         onSaveHolding={saveHolding}
         savingHolding={savingHolding}
@@ -1654,88 +1707,66 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           )}
 
           {activeTab === "holdings" && (
-            <HoldingsView
+            <HoldingsRecord
               demo={demo}
-              editingId={editingId}
-              enriched={enriched}
+              editingHolding={enriched.find((holding) => holding.id === editingId) ?? null}
               form={form}
-              investmentTransactions={investmentTransactions}
-              editingWalletCost={editingWalletCost}
+              holdings={enriched}
               locale={locale}
-              t={t}
+              saving={savingHolding}
+              transactions={investmentTransactions}
               userId={userId}
               onClearAll={clearAllHoldings}
               onDelete={deleteHolding}
               onEdit={startEdit}
-              onSell={setSellingHolding}
-              onReset={resetForm}
-              error={error}
-              saving={savingHolding}
-              onSave={saveHolding}
-              onUpdateForm={updateForm}
               onHoldingsChanged={loadHoldings}
+              onReset={resetForm}
+              onSave={saveHolding}
+              onSell={recordInvestmentSale}
+              onUpdate={updateForm}
             />
           )}
 
           {activeTab === "quantities" && (
-            <QuantitiesView enriched={overviewHoldings} locale={locale} t={t} />
+            <StampAlbum holdings={overviewHoldings} locale={locale} transactions={investmentTransactions} onRecord={() => setActiveTab("holdings")} />
           )}
 
           {activeTab === "cashflow" && (
             <MoneyProvider money={ledgerMoney}>
             <CashflowView
+              demo={demo}
               saving={savingCashflow}
               ledgerCurrency={ledgerCurrency}
               onLedgerCurrencyChange={changeLedgerCurrency}
-              assetValue={totals.totalValue}
               budgetEditingId={editingBudgetId}
               budgetForm={budgetForm}
               budgets={monthlyBudgets}
-              debtEditingId={editingDebtId}
-              debtForm={debtForm}
               debts={debts}
               editingId={editingCashflowId}
               form={cashflowForm}
               locale={locale}
-              recurringEditingId={editingRecurringId}
               recurringExpenses={recurringExpenses}
-              recurringForm={recurringForm}
               transactions={cashflowTransactions}
               onDelete={deleteCashflowTransaction}
               onDeleteBudget={deleteMonthlyBudget}
               onDeleteDebt={deleteDebt}
               onEdit={startEditCashflow}
               onEditBudget={startEditBudget}
-              onEditDebt={startEditDebt}
               onDeleteRecurring={deleteRecurringExpense}
-              onEditRecurring={startEditRecurring}
               onReset={resetCashflowForm}
               onResetBudget={resetBudgetForm}
-              onResetDebt={resetDebtForm}
-              onResetRecurring={resetRecurringForm}
               onSave={saveCashflowTransaction}
               onSaveBudget={saveMonthlyBudget}
-              onSaveDebt={saveDebt}
-              onSaveRecurring={saveRecurringExpense}
+              onSaveDebt={saveDebtRecord}
+              onSaveRecurring={saveRecurringRecord}
               onUpdateBudgetForm={updateBudgetForm}
-              onUpdateDebtForm={updateDebtForm}
               onUpdateForm={updateCashflowForm}
-              onUpdateRecurringForm={updateRecurringForm}
             />
             </MoneyProvider>
           )}
 
           {activeTab === "financialHealth" && (
-            <FinancialHealthView
-              budgets={monthlyBudgets}
-              debts={debts}
-              enriched={enriched}
-              locale={locale}
-              recurringExpenses={recurringExpenses}
-              totals={totals}
-              transactions={cashflowTransactions}
-              twdToUsd={market?.fx ?? 1 / 32}
-            />
+            <FinanceView debts={debts} holdings={enriched} locale={locale} recurringExpenses={recurringExpenses} transactions={cashflowTransactions} />
           )}
 
           {activeTab === "charts" && (
@@ -1751,31 +1782,38 @@ export function PortfolioApp({ demo = false }: { demo?: boolean }) {
           )}
 
           {activeTab === "analysis" && (
-            <AnalysisView
-              assetMix={assetMix}
-              currencyMix={currencyMix}
-              enriched={enriched}
-              investmentPerformance={investmentPerformance}
-              locale={locale}
-              t={t}
-            />
+            <HealthReport demo={demo} holdings={overviewHoldings} locale={locale} performance={investmentPerformance} />
           )}
 
-          {activeTab === "earnings" && <EarningsCalendar holdings={enriched} locale={locale} />}
+          {activeTab === "earnings" && <EarningsCalendar demo={demo} holdings={enriched} locale={locale} />}
 
           {activeTab === "settings" && (
-            <SettingsView ledgerCurrency={ledgerCurrency} userId={userId} biometricAvailable={biometricAvailable} biometricLock={biometricLock} demo={demo} displayCurrency={displayCurrency} locale={locale} market={market} nativePlatform={nativePlatform} paymentReminders={paymentReminders} t={t} onBiometricLockChange={changeBiometricLock} onDeleteAccount={deleteAccount} onDisplayCurrencyChange={changeDisplayCurrency} onLocaleChange={changeLocale} onPaymentRemindersChange={changePaymentReminders} />
+            <SettingsPage
+              cardReminders={cardReminders}
+              nativePlatform={nativePlatform}
+              onCardRemindersChange={changeCardReminders}
+              onSaveCard={saveCard}
+              debts={debts}
+              onDeleteDebt={deleteDebt}
+              biometricAvailable={biometricAvailable}
+              biometricLock={biometricLock}
+              demo={demo}
+              displayCurrency={displayCurrency}
+              ledgerCurrency={ledgerCurrency}
+              locale={locale}
+              portfolioName={portfolioName}
+              userEmail={userEmail}
+              userId={userId}
+              onBiometricLockChange={changeBiometricLock}
+              onDeleteAccount={deleteAccount}
+              onDisplayCurrencyChange={changeDisplayCurrency}
+              onLocaleChange={changeLocale}
+              onPortfolioNameChange={changePortfolioName}
+              onSignOut={signOut}
+            />
           )}
         </section>
       </div>
-      {sellingHolding && (
-        <InvestmentSaleModal
-          holding={sellingHolding}
-          locale={locale}
-          onClose={() => setSellingHolding(null)}
-          onSubmit={recordInvestmentSale}
-        />
-      )}
       <SaveToast message={notice} />
     </main>
     </BiometricLock>
@@ -1857,18 +1895,6 @@ function Header({
       </div>
     </header>
   );
-}
-
-function QuantitiesView({
-  enriched,
-  locale,
-  t,
-}: {
-  enriched: EnrichedHolding[];
-  locale: Locale;
-  t: ReturnType<typeof getDictionary>;
-}) {
-  return <HoldingQuantitySummary enriched={enriched} locale={locale} t={t} />;
 }
 
 function ChartsView({
@@ -2021,359 +2047,6 @@ function ChartCard({
   );
 }
 
-function FinancialHealthView({
-  budgets,
-  debts,
-  enriched,
-  locale,
-  recurringExpenses,
-  totals,
-  transactions,
-  twdToUsd,
-}: {
-  budgets: MonthlyBudget[];
-  debts: Debt[];
-  enriched: EnrichedHolding[];
-  locale: Locale;
-  recurringExpenses: RecurringExpense[];
-  totals: ReturnType<typeof getPortfolioTotals>;
-  transactions: CashflowTransaction[];
-  twdToUsd: CurrencyFxInput;
-}) {
-  const money = useMoney();
-  const zh = locale === "zh";
-  const monthTransactions = transactions.filter((transaction) => isSameMonth(transaction.transaction_date));
-  const activeRecurringExpenses = recurringExpenses.filter((expense) => expense.is_active);
-  const activeDebts = debts.filter((debt) => debt.is_active);
-  const monthlyOverview = getMonthlyCashflowOverview(monthTransactions, activeRecurringExpenses, activeDebts);
-  const currentMonthKey = new Date().toISOString().slice(0, 7);
-  const currentBudgets = budgets.filter((budget) => budget.month.slice(0, 7) === currentMonthKey);
-  const budgetRows = getBudgetRows(currentBudgets, monthTransactions, locale);
-  const overBudgetRows = budgetRows.filter((row) => row.remaining < 0);
-  const subscriptionsToReview = activeRecurringExpenses.filter(
-    (expense) => expense.is_subscription && (expense.usage_status === "rarely_used" || expense.usage_status === "consider_canceling"),
-  );
-  const unknownCostCount = enriched.filter((holding) => holding.cost_known === false).length;
-  const missingPriceCount = enriched.filter((holding) => !holding.quote).length;
-
-  const incomeUsd = currencyBucketsToUsd(monthlyOverview.income, twdToUsd);
-  const fixedUsd = currencyBucketsToUsd(monthlyOverview.recurring, twdToUsd) + currencyBucketsToUsd(monthlyOverview.debtPayments, twdToUsd);
-  const leftoverUsd = currencyBucketsToUsd(monthlyOverview.leftover, twdToUsd);
-  const debtPaymentUsd = currencyBucketsToUsd(monthlyOverview.debtPayments, twdToUsd);
-  const debtPrincipalUsd = activeDebts.reduce((sum, debt) => sum + currencyAmountToUsd(debt.remaining_principal, debt.currency, twdToUsd), 0);
-  const netWorthUsd = totals.totalValue - debtPrincipalUsd;
-  const savingsRate = incomeUsd > 0 ? (leftoverUsd / incomeUsd) * 100 : null;
-  const fixedPressure = incomeUsd > 0 ? (fixedUsd / incomeUsd) * 100 : null;
-  const debtIncomeRatio = incomeUsd > 0 ? (debtPaymentUsd / incomeUsd) * 100 : null;
-  const dataIssues = unknownCostCount + missingPriceCount;
-  const notes = buildFinancialHealthNotes({
-    dataIssues,
-    debtIncomeRatio,
-    fixedPressure,
-    incomeUsd,
-    locale,
-    overBudgetCount: overBudgetRows.length,
-    savingsRate,
-    subscriptionsToReviewCount: subscriptionsToReview.length,
-    unknownCostCount,
-  });
-
-  return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">
-        <MetricCard label={tx(locale, "Net worth")} value={money.fmtUsd(netWorthUsd)} trend={netWorthUsd} info={tx(locale, "Portfolio value minus debt")} icon={<CircleDollarSign size={20} />} />
-        <MetricCard label={tx(locale, "Savings rate")} value={formatHealthRatio(savingsRate)} trend={savingsRate ?? undefined} info={tx(locale, "Leftover divided by income")} icon={<BarChart3 size={20} />} />
-        <MetricCard label={tx(locale, "Fixed pressure")} value={formatHealthRatio(fixedPressure)} trend={fixedPressure === null ? undefined : -fixedPressure} info={tx(locale, "Recurring plus debt minimums")} icon={<RefreshCw size={20} />} />
-        <MetricCard label={tx(locale, "Debt-to-income")} value={formatHealthRatio(debtIncomeRatio)} trend={debtIncomeRatio === null ? undefined : -debtIncomeRatio} info={tx(locale, "Debt minimums divided by income")} icon={<Activity size={20} />} />
-        <MetricCard label={tx(locale, "Total debt")} value={money.fmtUsd(debtPrincipalUsd)} trend={debtPrincipalUsd ? -debtPrincipalUsd : undefined} info={activeDebts.length ? (zh ? `${activeDebts.length} 筆啟用債務` : `${activeDebts.length} active debts`) : (tx(locale, "No active debts"))} icon={<ReceiptText size={20} />} />
-        <MetricCard label={tx(locale, "Data quality")} value={dataIssues ? `${dataIssues}` : (tx(locale, "Good"))} trend={dataIssues ? -dataIssues : 1} info={tx(locale, "Unknown cost or missing price count")} icon={<ShieldCheck size={20} />} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.1fr_0.9fr]">
-        <section className="glass-panel apple-card p-5 sm:p-6">
-          <h3 className="text-xl font-semibold text-ink">{tx(locale, "Health notes")}</h3>
-          <div className="mt-4 space-y-3">
-            {notes.map((note) => (
-              <div key={note} className="subtle-panel apple-card-sm flex gap-3 p-4">
-                <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--accent)]" />
-                <p className="text-sm leading-6 text-ink">{note}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="glass-panel apple-card p-5 sm:p-6">
-          <h3 className="text-xl font-semibold text-ink">{tx(locale, "Current inputs")}</h3>
-          <div className="mt-4 divide-y divide-line overflow-hidden rounded-3xl border border-line bg-panel/70">
-            <HealthRow label={tx(locale, "Portfolio value")} value={money.fmtUsd(totals.totalValue)} />
-            <HealthRow label={tx(locale, "Outstanding debt")} value={money.fmtUsd(debtPrincipalUsd)} />
-            <HealthRow label={tx(locale, "Monthly income")} value={money.fmtUsd(incomeUsd)} />
-            <HealthRow label={tx(locale, "Estimated leftover")} value={money.fmtUsd(leftoverUsd)} />
-            <HealthRow label={tx(locale, "Over-budget categories")} value={`${overBudgetRows.length}`} />
-            <HealthRow label={tx(locale, "Subscriptions to review")} value={`${subscriptionsToReview.length}`} />
-          </div>
-        </section>
-      </div>
-    </div>
-  );
-}
-
-function HealthRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3">
-      <span className="text-sm text-titanium">{label}</span>
-      <span className="text-right text-sm font-semibold text-ink">{value}</span>
-    </div>
-  );
-}
-
-function CashflowCalendar({
-  events,
-  locale,
-  onSelectDate,
-  selectedDate,
-}: {
-  events: CashflowCalendarEvent[];
-  locale: Locale;
-  onSelectDate: (date: string) => void;
-  selectedDate: string;
-}) {
-  const zh = locale === "zh";
-  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
-  const [eventFilter, setEventFilter] = useState<"all" | "transactions" | "recurring" | "debt">("all");
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const selected = parseDateOnly(selectedDate);
-  const monthStart = new Date(selected.getFullYear(), selected.getMonth(), 1);
-  const monthLabel = monthStart.toLocaleDateString(locale === "zh" ? "zh-TW" : "en-US", { month: "long", year: "numeric" });
-  const days = getCalendarDays(selectedDate);
-  const filteredEvents = events.filter((event) => {
-    if (eventFilter === "all") return true;
-    if (eventFilter === "transactions") return event.kind === "income" || event.kind === "expense";
-    return event.kind === eventFilter;
-  });
-  const eventsByDate = filteredEvents.reduce<Map<string, CashflowCalendarEvent[]>>((acc, event) => {
-    acc.set(event.date, [...(acc.get(event.date) ?? []), event]);
-    return acc;
-  }, new Map());
-  const selectedEvents = eventsByDate.get(selectedDate) ?? [];
-  const weekdayLabels = zh ? ["日", "一", "二", "三", "四", "五", "六"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const yearOptions = getCalendarYearOptions(selected.getFullYear());
-  const monthOptions = Array.from({ length: 12 }, (_, index) => ({
-    label: new Date(selected.getFullYear(), index, 1).toLocaleDateString(locale === "zh" ? "zh-TW" : "en-US", { month: "long" }),
-    value: index,
-  }));
-
-  function changeMonth(offset: number) {
-    const next = new Date(selected.getFullYear(), selected.getMonth() + offset, 1);
-    onSelectDate(toDateKey(next));
-  }
-
-  function changeCalendarMonth(nextYear: number, nextMonth: number) {
-    onSelectDate(toDateKey(new Date(nextYear, nextMonth, 1)));
-  }
-
-  return (
-    <section className="glass-panel apple-card p-5">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <CalendarDays size={20} style={{ color: "var(--accent)" }} />
-          <div>
-            <h3 className="text-xl font-semibold text-ink">{tx(locale, "Calendar")}</h3>
-            <p className="mt-1 text-sm text-titanium">{tx(locale, "Income, expenses, recurring charges, and debt payments.")}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button className="focus-ring rounded-full border border-line px-3 py-2 text-sm text-titanium hover:text-ink" onClick={() => changeMonth(-1)} type="button">
-            {tx(locale, "Prev")}
-          </button>
-          <div className="relative">
-            <button
-              className="focus-ring min-w-[130px] rounded-full px-3 py-2 text-center text-sm font-semibold text-ink transition hover:bg-white/10"
-              onClick={() => setMonthPickerOpen((current) => !current)}
-              type="button"
-            >
-              {monthLabel}
-            </button>
-            {monthPickerOpen && (
-              <div className="glass-panel apple-card-sm absolute right-0 z-20 mt-2 w-64 p-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label={tx(locale, "Year")}>
-                    <select
-                      className="input-control focus-ring w-full px-3 text-ink"
-                      value={selected.getFullYear()}
-                      onChange={(event) => changeCalendarMonth(Number(event.target.value), selected.getMonth())}
-                    >
-                      {yearOptions.map((year) => (
-                        <option key={year} value={year}>{year}</option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label={tx(locale, "Month")}>
-                    <select
-                      className="input-control focus-ring w-full px-3 text-ink"
-                      value={selected.getMonth()}
-                      onChange={(event) => changeCalendarMonth(selected.getFullYear(), Number(event.target.value))}
-                    >
-                      {monthOptions.map((month) => (
-                        <option key={month.value} value={month.value}>{month.label}</option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-                <button
-                  className="focus-ring mt-3 w-full rounded-full border border-line px-3 py-2 text-sm text-titanium hover:text-ink"
-                  onClick={() => setMonthPickerOpen(false)}
-                  type="button"
-                >
-                  {tx(locale, "Done")}
-                </button>
-              </div>
-            )}
-          </div>
-          <button className="focus-ring rounded-full border border-line px-3 py-2 text-sm text-titanium hover:text-ink" onClick={() => changeMonth(1)} type="button">
-            {tx(locale, "Next")}
-          </button>
-        </div>
-      </div>
-
-      <div className="mb-5 grid grid-cols-2 gap-2 rounded-full border border-line bg-panel/70 p-1 md:inline-grid md:grid-cols-4">
-        {[
-          { id: "all", label: tx(locale, "All") },
-          { id: "transactions", label: tx(locale, "Income / Expense") },
-          { id: "recurring", label: tx(locale, "Recurring") },
-          { id: "debt", label: tx(locale, "Debt") },
-        ].map((filter) => (
-          <button
-            className={clsx(
-              "focus-ring min-h-10 rounded-full px-3 text-sm font-medium transition",
-              eventFilter === filter.id ? "primary-button" : "text-titanium hover:text-ink",
-            )}
-            key={filter.id}
-            onClick={() => setEventFilter(filter.id as typeof eventFilter)}
-            type="button"
-          >
-            {filter.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_280px]">
-        <div>
-          <div className="grid grid-cols-7 gap-1 pb-2 text-center text-[11px] font-semibold uppercase tracking-[0.08em] text-titanium">
-            {weekdayLabels.map((day) => <span key={day}>{day}</span>)}
-          </div>
-          <div className="grid grid-cols-7 gap-1">
-            {days.map((day) => {
-              const key = toDateKey(day);
-              const dayEvents = eventsByDate.get(key) ?? [];
-              const isCurrentMonth = day.getMonth() === selected.getMonth();
-              const isSelected = key === selectedDate;
-              const isTodayDate = key === todayKey;
-              return (
-                <button
-                  className={clsx(
-                    "focus-ring min-h-[76px] rounded-2xl border p-2 text-left transition",
-                    isSelected ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-line bg-panel/55 hover:bg-white/10",
-                    !isCurrentMonth && "opacity-45",
-                  )}
-                  key={key}
-                  onClick={() => onSelectDate(key)}
-                  type="button"
-                >
-                  <span className={clsx("inline-flex h-7 min-w-7 items-center justify-center rounded-full text-sm font-medium", isTodayDate ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-ink")}>
-                    {day.getDate()}
-                  </span>
-                  {dayEvents.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {dayEvents.slice(0, 4).map((event, index) => (
-                        <span className={clsx("h-1.5 w-1.5 rounded-full", calendarEventDotClass(event.kind))} key={`${event.kind}-${event.title}-${index}`} />
-                      ))}
-                      {dayEvents.length > 4 && <span className="text-[10px] leading-none text-titanium">+{dayEvents.length - 4}</span>}
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <aside className="subtle-panel apple-card-sm p-4">
-          <p className="text-sm font-semibold text-ink">{formatDateOnly(selectedDate, locale)}</p>
-          <div className="mt-4 space-y-3">
-            {!selectedEvents.length ? (
-              <p className="rounded-2xl border border-line bg-panel/70 p-4 text-sm text-titanium">{tx(locale, "No records or payment reminders for this day in the current filter.")}</p>
-            ) : (
-              selectedEvents.map((event, index) => (
-                <div className="rounded-2xl border border-line bg-panel/70 p-3" key={`${event.kind}-${event.title}-${index}`}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-ink">{event.title}</p>
-                      <p className="mt-1 text-xs text-titanium">{event.label}</p>
-                    </div>
-                    <span className={clsx("shrink-0 text-sm font-semibold", calendarEventTextClass(event.kind))}>{event.amount}</span>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-2 text-xs text-titanium">
-            <CalendarLegendDot className="bg-mint" label={tx(locale, "Income")} />
-            <CalendarLegendDot className="bg-rose" label={tx(locale, "Expense")} />
-            <CalendarLegendDot className="bg-[var(--accent)]" label={tx(locale, "Recurring")} />
-            <CalendarLegendDot className="bg-titanium" label={tx(locale, "Debt")} />
-          </div>
-        </aside>
-      </div>
-    </section>
-  );
-}
-
-function CalendarLegendDot({ className, label }: { className: string; label: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      <span className={clsx("h-2 w-2 rounded-full", className)} />
-      {label}
-    </span>
-  );
-}
-
-function BrandIcon({ name }: { name: string }) {
-  const brand = getBrandIconConfig(name);
-
-  return (
-    <span
-      aria-hidden="true"
-      className={clsx("flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm", brand.className)}
-      title={brand.label}
-    >
-      {brand.kind === "text" ? (
-        <span className="text-sm font-bold">{brand.text}</span>
-      ) : brand.kind === "music" ? (
-        <Music size={18} />
-      ) : brand.kind === "play" ? (
-        <Play size={18} fill="currentColor" />
-      ) : (
-        <CreditCard size={18} />
-      )}
-    </span>
-  );
-}
-
-function getBrandIconConfig(name: string) {
-  const normalized = name.toLowerCase();
-  if (normalized.includes("spotify")) return { className: "bg-[#1DB954]", kind: "music" as const, label: "Spotify" };
-  if (normalized.includes("youtube") || normalized.includes("yt ")) return { className: "bg-[#FF0000]", kind: "play" as const, label: "YouTube" };
-  if (normalized.includes("netflix")) return { className: "bg-[#E50914]", kind: "text" as const, label: "Netflix", text: "N" };
-  if (normalized.includes("apple")) return { className: "bg-[#111827]", kind: "text" as const, label: "Apple", text: "A" };
-  if (normalized.includes("google")) return { className: "bg-[#4285F4]", kind: "text" as const, label: "Google", text: "G" };
-  if (normalized.includes("amazon") || normalized.includes("prime")) return { className: "bg-[#232F3E]", kind: "text" as const, label: "Amazon", text: "a" };
-  if (normalized.includes("disney")) return { className: "bg-[#113CCF]", kind: "text" as const, label: "Disney", text: "D" };
-  if (normalized.includes("openai") || normalized.includes("chatgpt")) return { className: "bg-[#111827]", kind: "text" as const, label: "OpenAI", text: "AI" };
-  if (normalized.includes("notion")) return { className: "bg-[#111827]", kind: "text" as const, label: "Notion", text: "N" };
-  if (normalized.includes("adobe")) return { className: "bg-[#FA0F00]", kind: "text" as const, label: "Adobe", text: "A" };
-  return { className: "bg-titanium", kind: "generic" as const, label: "Subscription" };
-}
-
 function ExpandedListModal({
   children,
   onClose,
@@ -2411,97 +2084,74 @@ function ExpandedListModal({
 }
 
 function CashflowView({
+  demo,
   saving,
   ledgerCurrency,
   onLedgerCurrencyChange,
-  assetValue,
   budgetEditingId,
   budgetForm,
   budgets,
-  debtEditingId,
-  debtForm,
   debts,
   editingId,
   form,
   locale,
-  recurringEditingId,
   recurringExpenses,
-  recurringForm,
   transactions,
   onDelete,
   onDeleteBudget,
   onDeleteDebt,
   onEdit,
   onEditBudget,
-  onEditDebt,
   onDeleteRecurring,
-  onEditRecurring,
   onReset,
   onResetBudget,
-  onResetDebt,
-  onResetRecurring,
   onSave,
   onSaveBudget,
   onSaveDebt,
   onSaveRecurring,
   onUpdateBudgetForm,
-  onUpdateDebtForm,
   onUpdateForm,
-  onUpdateRecurringForm,
 }: {
-  assetValue: number;
   budgetEditingId: string | null;
   budgetForm: MonthlyBudgetInput;
   budgets: MonthlyBudget[];
-  debtEditingId: string | null;
-  debtForm: DebtInput;
   debts: Debt[];
   editingId: string | null;
   form: CashflowTransactionInput;
   locale: Locale;
-  recurringEditingId: string | null;
   recurringExpenses: RecurringExpense[];
-  recurringForm: RecurringExpenseInput;
   transactions: CashflowTransaction[];
   onDelete: (id: string) => void;
   onDeleteBudget: (id: string) => void;
-  onDeleteDebt: (id: string) => void;
+  onDeleteDebt: (id: string) => Promise<void>;
   onEdit: (transaction: CashflowTransaction) => void;
   onEditBudget: (budget: MonthlyBudget) => void;
-  onEditDebt: (debt: Debt) => void;
-  onDeleteRecurring: (id: string) => void;
-  onEditRecurring: (expense: RecurringExpense) => void;
+  onDeleteRecurring: (id: string) => Promise<void>;
   onReset: () => void;
   onResetBudget: () => void;
-  onResetDebt: () => void;
-  onResetRecurring: () => void;
-  onSave: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSave: (event: React.FormEvent<HTMLFormElement>) => Promise<boolean>;
   onSaveBudget: (event: React.FormEvent<HTMLFormElement>) => void;
-  onSaveDebt: (event: React.FormEvent<HTMLFormElement>) => void;
-  onSaveRecurring: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSaveDebt: (record: DebtInput, id: string | null) => Promise<boolean>;
+  onSaveRecurring: (record: RecurringExpenseInput, id: string | null) => Promise<boolean>;
   onUpdateBudgetForm: <K extends keyof MonthlyBudgetInput>(key: K, value: MonthlyBudgetInput[K]) => void;
-  onUpdateDebtForm: <K extends keyof DebtInput>(key: K, value: DebtInput[K]) => void;
   onUpdateForm: <K extends keyof CashflowTransactionInput>(key: K, value: CashflowTransactionInput[K]) => void;
-  onUpdateRecurringForm: <K extends keyof RecurringExpenseInput>(key: K, value: RecurringExpenseInput[K]) => void;
+  demo: boolean;
   ledgerCurrency: Currency;
   onLedgerCurrencyChange: (currency: Currency) => void;
   saving: boolean;
 }) {
   const money = useMoney();
   const zh = locale === "zh";
-  const [cashflowMode, setCashflowMode] = useState<"transactions" | "recurring" | "debts" | "budgets" | "flow">("transactions");
+  const [cashflowMode, setCashflowMode] = useState<"transactions" | "flow" | "budgets">("transactions");
+  const [deskStyle, setDeskStyle] = useState<DeskStyle>(() => deskStyles.find((item) => item === window.localStorage.getItem("deskStyle")) ?? "typewriter");
   const [overviewMode, setOverviewMode] = useState<"monthly" | "yearly">("monthly");
   const [selectedCalendarDate, setSelectedCalendarDate] = useState(new Date().toISOString().slice(0, 10));
-  const [expandedList, setExpandedList] = useState<"transactions" | "recurring" | "debts" | null>(null);
-  const [transactionHistoryFilter, setTransactionHistoryFilter] = useState<"all" | "income" | "expense" | "today">("all");
+  const [expandedList, setExpandedList] = useState<"transactions" | null>(null);
+  const [transactionHistoryFilter, setTransactionHistoryFilter] = useState<"income" | "expense">("expense");
   const monthTransactions = transactions.filter((transaction) => isSameMonth(transaction.transaction_date));
   const selectedMonthKey = selectedCalendarDate.slice(0, 7);
   const selectedMonthTransactions = transactions.filter((transaction) => transaction.transaction_date.slice(0, 7) === selectedMonthKey);
   const filteredSelectedMonthTransactions = selectedMonthTransactions.filter((transaction) => {
-    if (transactionHistoryFilter === "all") return true;
-    if (transactionHistoryFilter === "today") {
-      return transaction.transaction_type === "expense" && isToday(transaction.transaction_date);
-    }
     return transaction.transaction_type === transactionHistoryFilter;
   });
   const selectedMonthLabel = formatMonthYearKey(selectedMonthKey, locale);
@@ -2513,57 +2163,22 @@ function CashflowView({
   const summaryBudgetRows = totalBudgetRows.length ? totalBudgetRows : categoryBudgetRows;
   const overBudgetRows = budgetRows.filter((row) => row.remaining < 0);
   const activeRecurringExpenses = recurringExpenses.filter((expense) => expense.is_active);
-  const activeSubscriptions = activeRecurringExpenses.filter((expense) => expense.is_subscription);
-  const subscriptionsToReview = activeSubscriptions.filter((expense) => expense.usage_status === "rarely_used" || expense.usage_status === "consider_canceling");
-  const upcomingRecurringExpenses = [...activeRecurringExpenses]
-    .sort((a, b) => parseDateOnly(a.next_due_date).getTime() - parseDateOnly(b.next_due_date).getTime())
-    .slice(0, 5);
-  const upcomingSubscriptionAlerts = activeSubscriptions
-    .filter((expense) => daysUntil(expense.next_due_date) <= (expense.reminder_days ?? 3))
-    .sort((a, b) => parseDateOnly(a.next_due_date).getTime() - parseDateOnly(b.next_due_date).getTime())
-    .slice(0, 5);
-  const todayExpenses = transactions.filter((transaction) => transaction.transaction_type === "expense" && isToday(transaction.transaction_date));
-  const todayTotal = formatCashflowTotals(todayExpenses, "expense", money);
-  const netTotal = formatNetCashflow(monthTransactions, money);
-  const recurringMonthlyTotal = formatRecurringMonthlyTotal(activeRecurringExpenses, money);
-  const subscriptionAnnualTotal = formatRecurringAnnualTotal(activeSubscriptions, money);
   const activeDebts = debts.filter((debt) => debt.is_active);
-  const totalDebtPrincipal = formatDebtPrincipalTotal(activeDebts, money);
-  const totalDebtMonthlyPayment = formatDebtMonthlyPaymentTotal(activeDebts, money);
-  const highestInterestDebt = [...activeDebts].sort((a, b) => b.interest_rate - a.interest_rate)[0] ?? null;
-  const upcomingDebtPayments = [...activeDebts]
-    .sort((a, b) => parseDateOnly(a.next_payment_date).getTime() - parseDateOnly(b.next_payment_date).getTime())
-    .slice(0, 5);
   const monthlyOverview = getMonthlyCashflowOverview(monthTransactions, activeRecurringExpenses, activeDebts);
   const yearlyOverview = getYearlyCashflowOverview(transactions, activeRecurringExpenses, activeDebts);
   const overview = overviewMode === "monthly" ? monthlyOverview : yearlyOverview;
   const overviewPeriodLabel = overviewMode === "monthly"
     ? new Date().toLocaleDateString(locale === "zh" ? "zh-TW" : "en-US", { month: "long", year: "numeric" })
     : String(new Date().getFullYear());
-  const calendarEvents = useMemo(
-    () => getCashflowCalendarEvents(transactions, activeRecurringExpenses, activeDebts, locale, money),
-    [activeDebts, activeRecurringExpenses, locale, money, transactions],
-  );
-  const categoryOptions = cashflowCategories[form.transaction_type];
-  const transactionHistoryTitle = transactionHistoryFilter === "income"
-    ? (tx(locale, "Monthly income details"))
-    : transactionHistoryFilter === "expense"
-      ? (tx(locale, "Monthly expense details"))
-      : transactionHistoryFilter === "today"
-        ? (tx(locale, "Today's expense details"))
-        : (tx(locale, "Income / Expense History"));
-  const transactionHistoryPeriod = transactionHistoryFilter === "today"
-    ? formatDateOnly(new Date().toISOString().slice(0, 10), locale)
-    : selectedMonthLabel;
+  const transactionHistoryTitle = transactionHistoryFilter === "income" ? tx(locale, "Monthly income details") : tx(locale, "Monthly expense details");
 
   function changeSelectedHistoryMonth(offset: number) {
     const selected = parseDateOnly(selectedCalendarDate);
     const next = new Date(selected.getFullYear(), selected.getMonth() + offset, 1);
     setSelectedCalendarDate(toDateKey(next));
-    if (transactionHistoryFilter === "today") setTransactionHistoryFilter("expense");
   }
 
-  function openTransactionHistory(filter: "all" | "income" | "expense" | "today") {
+  function openTransactionHistory(filter: "income" | "expense") {
     setSelectedCalendarDate(new Date().toISOString().slice(0, 10));
     setTransactionHistoryFilter(filter);
     setExpandedList("transactions");
@@ -2571,716 +2186,111 @@ function CashflowView({
 
   return (
     <div className="space-y-5">
-      <section className="glass-panel apple-card p-5 sm:p-6">
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="text-2xl font-semibold tracking-[-0.035em] text-ink">{overviewMode === "monthly" ? (tx(locale, "Monthly cashflow overview")) : (tx(locale, "Yearly cashflow overview"))}</h3>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              className="focus-ring h-9 rounded-full border border-line bg-panel px-3 pr-8 text-sm text-ink"
-              value={overviewMode}
-              onChange={(event) => setOverviewMode(event.target.value as "monthly" | "yearly")}
-            >
-              <option value="monthly">{tx(locale, "Monthly cashflow overview")}</option>
-              <option value="yearly">{tx(locale, "Yearly cashflow overview")}</option>
-            </select>
-            <span className="rounded-full bg-white/10 px-3 py-2 text-xs font-medium text-titanium">
-              {overviewPeriodLabel}
-            </span>
-            <LedgerCurrencySelect locale={locale} value={ledgerCurrency} onChange={onLedgerCurrencyChange} />
-          </div>
+      <div className="desk-bar">
+        <div className="desk-tabs">
+          {[
+            { id: "transactions" as const, label: deskCopy[locale].entryTab },
+            { id: "flow" as const, label: financialCopy(locale).tab },
+            { id: "budgets" as const, label: deskCopy[locale].budgetTab },
+          ].map((item) => (
+            <button aria-pressed={cashflowMode === item.id} className="focus-ring" key={item.id} onClick={() => setCashflowMode(item.id)} type="button">{item.label}</button>
+          ))}
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
-          <MetricCard
-            actionLabel={overviewMode === "monthly" ? (tx(locale, "View monthly income details")) : undefined}
-            icon={<ReceiptText size={20} />}
-            label={overviewMode === "monthly" ? (tx(locale, "Monthly income")) : (tx(locale, "Yearly income"))}
-            onClick={overviewMode === "monthly" ? () => openTransactionHistory("income") : undefined}
-            trend={1}
-            value={formatCurrencyBuckets(money, overview.income)}
-          />
-          <MetricCard
-            actionLabel={overviewMode === "monthly" ? (tx(locale, "View monthly expense details")) : undefined}
-            icon={<ReceiptText size={20} />}
-            label={overviewMode === "monthly" ? (tx(locale, "Monthly expenses")) : (tx(locale, "Yearly expenses"))}
-            onClick={overviewMode === "monthly" ? () => openTransactionHistory("expense") : undefined}
-            trend={-1}
-            value={formatCurrencyBuckets(money, overview.expenses)}
-          />
-          <MetricCard
-            actionLabel={tx(locale, "View recurring expense details")}
-            icon={<RefreshCw size={20} />}
-            label={overviewMode === "monthly" ? (tx(locale, "Recurring")) : (tx(locale, "Annualized recurring"))}
-            onClick={() => setExpandedList("recurring")}
-            trend={hasCurrencyValue(overview.recurring) ? -1 : undefined}
-            value={formatCurrencyBuckets(money, overview.recurring)}
-          />
-          <MetricCard
-            actionLabel={tx(locale, "View loan and debt details")}
-            icon={<Activity size={20} />}
-            label={overviewMode === "monthly" ? (tx(locale, "Debt minimums")) : (tx(locale, "Annualized debt minimums"))}
-            onClick={() => setExpandedList("debts")}
-            trend={hasCurrencyValue(overview.debtPayments) ? -1 : undefined}
-            value={formatCurrencyBuckets(money, overview.debtPayments)}
-          />
-          <MetricCard label={tx(locale, "Estimated leftover")} value={formatCurrencyBuckets(money, overview.leftover)} trend={currencyBucketTotal(overview.leftover)} icon={<CircleDollarSign size={20} />} />
-          <MetricCard label={tx(locale, "Fixed pressure")} value={formatPressureRatio(overview)} trend={-overview.pressureRatio} icon={<BarChart3 size={20} />} />
-        </div>
-      </section>
-
-      <div className="cashflow-mode-switcher grid max-w-[920px] grid-cols-2 gap-1.5 rounded-[22px] border border-line bg-[var(--surface-muted)] p-1.5 sm:grid-cols-5 sm:gap-1 sm:rounded-full sm:p-1">
-        {[
-          { icon: <LineChartIcon size={17} />, id: "flow", label: financialCopy(locale).tab },
-          { icon: <ReceiptText size={17} />, id: "transactions", label: tx(locale, "Income / Expense") },
-          { icon: <RefreshCw size={17} />, id: "recurring", label: tx(locale, "Recurring / Subscriptions") },
-          { icon: <Activity size={17} />, id: "debts", label: tx(locale, "Loans / Debt") },
-          { icon: <BarChart3 size={17} />, id: "budgets", label: tx(locale, "Budgets") },
-        ].map((item) => {
-          const selected = cashflowMode === item.id;
-          return (
-            <button
-              aria-pressed={selected}
-              className={clsx(
-                "focus-ring flex min-h-[52px] items-center justify-center gap-2 rounded-[16px] border px-2.5 text-xs font-semibold transition sm:min-h-11 sm:rounded-full sm:border-transparent sm:px-4 sm:text-sm",
-                selected
-                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm"
-                  : "border-transparent bg-[var(--surface-raised)] text-titanium hover:text-ink sm:bg-transparent",
-              )}
-              key={item.id}
-              onClick={() => setCashflowMode(item.id as typeof cashflowMode)}
-              type="button"
-            >
-              <span className={clsx("shrink-0", selected ? "text-[var(--accent)]" : "text-titanium")}>{item.icon}</span>
-              <span className="min-w-0 leading-4">{item.label}</span>
-            </button>
-          );
-        })}
+        {cashflowMode === "transactions" && (
+          <DeskStyleSwitch locale={locale} style={deskStyle} onChange={(next) => {
+            setDeskStyle(next);
+            window.localStorage.setItem("deskStyle", next);
+          }} />
+        )}
       </div>
 
-      {cashflowMode === "flow" && <CashflowFlow transactions={transactions} debts={debts} assetValue={assetValue} locale={locale} />}
+      {cashflowMode === "flow" && (
+        <>
+          <section className="glass-panel apple-card p-5 sm:p-6">
+            <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-2xl font-semibold tracking-[-0.035em] text-ink">{overviewMode === "monthly" ? (tx(locale, "Monthly cashflow overview")) : (tx(locale, "Yearly cashflow overview"))}</h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  className="focus-ring h-9 rounded-full border border-line bg-panel px-3 pr-8 text-sm text-ink"
+                  value={overviewMode}
+                  onChange={(event) => setOverviewMode(event.target.value as "monthly" | "yearly")}
+                >
+                  <option value="monthly">{tx(locale, "Monthly cashflow overview")}</option>
+                  <option value="yearly">{tx(locale, "Yearly cashflow overview")}</option>
+                </select>
+                <span className="rounded-full bg-white/10 px-3 py-2 text-xs font-medium text-titanium">
+                  {overviewPeriodLabel}
+                </span>
+                <LedgerCurrencySelect locale={locale} value={ledgerCurrency} onChange={onLedgerCurrencyChange} />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
+              <MetricCard
+                actionLabel={overviewMode === "monthly" ? (tx(locale, "View monthly income details")) : undefined}
+                icon={<ReceiptText size={20} />}
+                label={overviewMode === "monthly" ? (tx(locale, "Monthly income")) : (tx(locale, "Yearly income"))}
+                onClick={overviewMode === "monthly" ? () => openTransactionHistory("income") : undefined}
+                trend={1}
+                value={formatCurrencyBuckets(money, overview.income)}
+              />
+              <MetricCard
+                actionLabel={overviewMode === "monthly" ? (tx(locale, "View monthly expense details")) : undefined}
+                icon={<ReceiptText size={20} />}
+                label={overviewMode === "monthly" ? (tx(locale, "Monthly expenses")) : (tx(locale, "Yearly expenses"))}
+                onClick={overviewMode === "monthly" ? () => openTransactionHistory("expense") : undefined}
+                trend={-1}
+                value={formatCurrencyBuckets(money, overview.expenses)}
+              />
+              <MetricCard
+                actionLabel={tx(locale, "View recurring expense details")}
+                icon={<RefreshCw size={20} />}
+                label={overviewMode === "monthly" ? (tx(locale, "Recurring")) : (tx(locale, "Annualized recurring"))}
+                onClick={() => setCashflowMode("transactions")}
+                trend={hasCurrencyValue(overview.recurring) ? -1 : undefined}
+                value={formatCurrencyBuckets(money, overview.recurring)}
+              />
+              <MetricCard
+                actionLabel={tx(locale, "View loan and debt details")}
+                icon={<Activity size={20} />}
+                label={overviewMode === "monthly" ? (tx(locale, "Debt minimums")) : (tx(locale, "Annualized debt minimums"))}
+                onClick={() => setCashflowMode("transactions")}
+                trend={hasCurrencyValue(overview.debtPayments) ? -1 : undefined}
+                value={formatCurrencyBuckets(money, overview.debtPayments)}
+              />
+              <MetricCard label={tx(locale, "Estimated leftover")} value={formatCurrencyBuckets(money, overview.leftover)} trend={currencyBucketTotal(overview.leftover)} icon={<CircleDollarSign size={20} />} />
+              <MetricCard label={tx(locale, "Fixed pressure")} value={formatPressureRatio(overview)} trend={-overview.pressureRatio} icon={<BarChart3 size={20} />} />
+            </div>
+          </section>
+          <CashflowFlow transactions={transactions} locale={locale} />
+        </>
+      )}
 
       {cashflowMode === "transactions" && (
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[440px_minmax(0,1fr)] 2xl:grid-cols-[470px_minmax(0,1fr)]">
-        <section className="glass-panel apple-card self-start p-5 sm:p-6">
-        <div className="mb-5 flex items-center justify-between gap-3">
-          <div>
-            <h3 className="text-2xl font-semibold tracking-[-0.035em] text-ink">{editingId ? (tx(locale, "Edit record")) : (tx(locale, "Add income / expense"))}</h3>
-            <p className="mt-1 text-sm text-titanium">{tx(locale, "Manual cashflow entry first; automation can come later.")}</p>
-          </div>
-          {editingId && (
-            <button className="focus-ring rounded-full border border-line px-3 py-2 text-xs text-titanium hover:text-ink" onClick={onReset} type="button">
-              {tx(locale, "Cancel edit")}
-            </button>
-          )}
-        </div>
-
-        <form className="space-y-4" onSubmit={onSave}>
-          <div className="pill-panel grid grid-cols-2 p-1">
-            <button
-              className={clsx("focus-ring min-h-11 rounded-full text-sm font-medium", form.transaction_type === "expense" ? "primary-button" : "text-titanium hover:text-ink")}
-              onClick={() => onUpdateForm("transaction_type", "expense")}
-              type="button"
-            >
-              {tx(locale, "Expense")}
-            </button>
-            <button
-              className={clsx("focus-ring min-h-11 rounded-full text-sm font-medium", form.transaction_type === "income" ? "primary-button" : "text-titanium hover:text-ink")}
-              onClick={() => onUpdateForm("transaction_type", "income")}
-              type="button"
-            >
-              {tx(locale, "Income")}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label={tx(locale, "Date")}>
-              <input className="input-control focus-ring w-full px-3 text-ink" type="date" value={form.transaction_date} onChange={(event) => onUpdateForm("transaction_date", event.target.value)} required />
-            </Field>
-          </div>
-
-          <Field label={`${tx(locale, "Amount")} · ${form.currency}`}>
-            <input
-              className="input-control focus-ring w-full px-3 text-ink"
-              inputMode="decimal"
-              placeholder="0.00"
-              type="text"
-              value={form.amount}
-              onChange={(event) => {
-                const next = sanitizeNumericInput(event.target.value, true);
-                if (next !== null) onUpdateForm("amount", next);
-              }}
-              required
-            />
-          </Field>
-
-          <Field label={tx(locale, "Category")}>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
-              {categoryOptions.map((category) => {
-                const CategoryIcon = cashflowCategoryIcons[category.id as keyof typeof cashflowCategoryIcons] ?? Ellipsis;
-                const active = form.category === category.id;
-                return (
-                  <button
-                    aria-pressed={active}
-                    className={clsx(
-                      "focus-ring flex min-h-[76px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3 text-center text-xs font-medium transition duration-200 xl:min-h-[82px]",
-                      active
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-ink shadow-sm"
-                        : "border-line bg-[var(--surface-muted)] text-titanium hover:-translate-y-0.5 hover:border-[var(--accent)] hover:bg-panel hover:text-ink",
-                    )}
-                    key={category.id}
-                    onClick={() => onUpdateForm("category", category.id)}
-                    type="button"
-                  >
-                    <CategoryIcon className={active ? "text-[var(--accent)]" : ""} size={19} />
-                    <span>{zh ? category.zh : category.en}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </Field>
-
-          {form.transaction_type === "expense" && <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label={tx(locale, "Description")}>
-              <input
-                className="input-control focus-ring w-full px-3 text-ink"
-                placeholder={tx(locale, "e.g. Lunch, paycheck, Uber")}
-                value={form.description}
-                onChange={(event) => onUpdateForm("description", event.target.value)}
-              />
-            </Field>
-          </div>
-
-          <Field label={tx(locale, "Notes")}>
-            <textarea
-              className="input-control focus-ring min-h-24 w-full resize-none px-3 py-3 text-ink"
-              placeholder={tx(locale, "Optional")}
-              value={form.notes}
-              onChange={(event) => onUpdateForm("notes", event.target.value)}
-            />
-          </Field>
-
-          </>}
-
-          <button className="primary-button focus-ring flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-4 font-medium disabled:opacity-60" disabled={saving} type="submit">
-            <Plus size={17} />
-            {editingId ? (tx(locale, "Update record")) : (tx(locale, "Save record"))}
-          </button>
-        </form>
-        </section>
-
-        <section className="space-y-5">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <MetricCard
-            actionLabel={tx(locale, "View all monthly transactions")}
-            icon={<CircleDollarSign size={20} />}
-            label={tx(locale, "Monthly net")}
-            onClick={() => openTransactionHistory("all")}
-            value={netTotal}
-          />
-          <MetricCard
-            actionLabel={tx(locale, "View today's expense details")}
-            icon={<Activity size={20} />}
-            label={tx(locale, "Spent today")}
-            onClick={() => openTransactionHistory("today")}
-            trend={todayExpenses.length ? -1 : undefined}
-            value={todayTotal}
-          />
-        </div>
-
-        <CashflowCalendar
-          events={calendarEvents}
+        <LedgerDesk
+          budgets={budgets}
+          debts={debts}
+          demo={demo}
+          editingId={editingId}
+          form={form}
+          ledgerCurrency={ledgerCurrency}
           locale={locale}
-          selectedDate={selectedCalendarDate}
-          onSelectDate={setSelectedCalendarDate}
+          recurringExpenses={recurringExpenses}
+          saving={saving}
+          style={deskStyle}
+          transactions={transactions}
+          onDelete={onDelete}
+          onDeleteDebt={onDeleteDebt}
+          onDeleteRecurring={onDeleteRecurring}
+          onEdit={onEdit}
+          onLedgerCurrencyChange={onLedgerCurrencyChange}
+          onReset={onReset}
+          onSave={onSave}
+          onSaveDebt={onSaveDebt}
+          onSaveRecurring={onSaveRecurring}
+          onUpdateForm={onUpdateForm}
         />
-
-        <section className="glass-panel apple-card self-start p-5">
-          <div className="mb-5 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-xl font-semibold text-ink">{tx(locale, "Monthly records")}</h3>
-              <p className="mt-1 text-sm text-titanium">{zh ? `${selectedMonthLabel} 的收入與支出。` : `Income and expenses for ${selectedMonthLabel}.`}</p>
-            </div>
-            <button
-              aria-label={tx(locale, "Expand monthly records")}
-              className="focus-ring rounded-full border border-line p-2 text-titanium transition hover:bg-white/10 hover:text-ink"
-              onClick={() => {
-                setTransactionHistoryFilter("all");
-                setExpandedList("transactions");
-              }}
-              type="button"
-            >
-              <Maximize2 size={17} />
-            </button>
-          </div>
-
-          {!selectedMonthTransactions.length ? (
-            <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">
-              {tx(locale, "There are no income or expense records for this month.")}
-            </div>
-          ) : (
-            <div className="max-h-[430px] overflow-auto rounded-[18px] border border-line">
-              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-panel text-xs uppercase tracking-[0.08em] text-titanium">
-                  <tr>
-                    <th className="px-4 py-3">{tx(locale, "Date")}</th>
-                    <th className="px-4 py-3">{tx(locale, "Description")}</th>
-                    <th className="px-4 py-3">{tx(locale, "Category")}</th>
-                    <th className="px-4 py-3 text-right">{tx(locale, "Amount")}</th>
-                    <th className="px-4 py-3 text-right"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedMonthTransactions.map((transaction) => (
-                    <tr className="border-t border-line transition hover:bg-white/5" key={transaction.id}>
-                      <td className="whitespace-nowrap px-4 py-4 text-titanium">{formatDateOnly(transaction.transaction_date, locale)}</td>
-                      <td className="px-4 py-4">
-                        <button className="text-left" onClick={() => onEdit(transaction)} type="button">
-                          <span className="block font-semibold text-ink">{transaction.description}</span>
-                          {transaction.notes && <span className="block max-w-[260px] truncate text-xs text-titanium">{transaction.notes}</span>}
-                        </button>
-                      </td>
-                      <td className="px-4 py-4 text-titanium">{getCategoryLabel(transaction.category, locale)}</td>
-                      <td className={clsx("whitespace-nowrap px-4 py-4 text-right font-semibold", transaction.transaction_type === "income" ? "text-mint" : "text-rose")}>
-                        {transaction.transaction_type === "income" ? "+" : "-"}{money.fmtAmountFull(transaction.amount, transaction.currency)}
-                      </td>
-                      <td className="px-4 py-4 text-right">
-                        <button
-                          aria-label={zh ? `刪除 ${transaction.description}` : `Delete ${transaction.description}`}
-                          className="focus-ring rounded-xl border border-line p-2 text-titanium transition hover:bg-rose/10 hover:text-rose"
-                          onClick={() => onDelete(transaction.id)}
-                          type="button"
-                        >
-                          <Trash2 size={17} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-        </section>
-      </div>
-      )}
-
-      {cashflowMode === "recurring" && (
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[420px_1fr]">
-        <section className="glass-panel apple-card self-start p-5">
-          <div className="mb-5 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-2xl font-semibold tracking-[-0.035em] text-ink">{recurringEditingId ? (tx(locale, "Edit recurring expense")) : (tx(locale, "Add recurring expense / subscription"))}</h3>
-              <p className="mt-1 text-sm text-titanium">{tx(locale, "For Netflix, phone bills, insurance, rent, and subscriptions. Manual first; automation later.")}</p>
-            </div>
-            {recurringEditingId && (
-              <button className="focus-ring rounded-full border border-line px-3 py-2 text-xs text-titanium hover:text-ink" onClick={onResetRecurring} type="button">
-                {tx(locale, "Cancel edit")}
-              </button>
-            )}
-          </div>
-
-          <form className="space-y-4" onSubmit={onSaveRecurring}>
-            <Field label={tx(locale, "Name")}>
-              <input
-                className="input-control focus-ring w-full px-3 text-ink"
-                placeholder={tx(locale, "e.g. Netflix, rent, insurance")}
-                value={recurringForm.name}
-                onChange={(event) => onUpdateRecurringForm("name", event.target.value)}
-                required
-              />
-            </Field>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={`${tx(locale, "Amount")} · ${recurringForm.currency}`}>
-                <input
-                  className="input-control focus-ring w-full px-3 text-ink"
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  type="text"
-                  value={recurringForm.amount}
-                  onChange={(event) => {
-                    const next = sanitizeNumericInput(event.target.value, true);
-                    if (next !== null) onUpdateRecurringForm("amount", next);
-                  }}
-                  required
-                />
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={tx(locale, "Frequency")}>
-                <select className="input-control focus-ring w-full px-3 text-ink" value={recurringForm.frequency} onChange={(event) => onUpdateRecurringForm("frequency", event.target.value as RecurringExpenseInput["frequency"])}>
-                  <option value="monthly">{tx(locale, "Monthly")}</option>
-                  <option value="yearly">{tx(locale, "Yearly")}</option>
-                </select>
-              </Field>
-              <Field label={tx(locale, "Next due date")}>
-                <input className="input-control focus-ring w-full px-3 text-ink" type="date" value={recurringForm.next_due_date} onChange={(event) => onUpdateRecurringForm("next_due_date", event.target.value)} required />
-              </Field>
-            </div>
-
-            <Field label={tx(locale, "Category")}>
-              <select className="input-control focus-ring w-full px-3 text-ink" value={recurringForm.category} onChange={(event) => onUpdateRecurringForm("category", event.target.value)}>
-                {recurringCategories.map((category) => (
-                  <option key={category.id} value={category.id}>{zh ? category.zh : category.en}</option>
-                ))}
-              </select>
-            </Field>
-
-            <label className="input-control flex items-center gap-3 px-3 text-sm text-ink">
-              <input checked={recurringForm.is_active} onChange={(event) => onUpdateRecurringForm("is_active", event.target.checked)} type="checkbox" />
-              {tx(locale, "Active / still billing")}
-            </label>
-
-            <label className="input-control flex items-center gap-3 px-3 text-sm text-ink">
-              <input checked={recurringForm.is_subscription} onChange={(event) => onUpdateRecurringForm("is_subscription", event.target.checked)} type="checkbox" />
-              {tx(locale, "This is a subscription")}
-            </label>
-
-            {recurringForm.is_subscription && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label={tx(locale, "Usage status")}>
-                  <select className="input-control focus-ring w-full px-3 text-ink" value={recurringForm.usage_status} onChange={(event) => onUpdateRecurringForm("usage_status", event.target.value as RecurringExpenseInput["usage_status"])}>
-                    {subscriptionUsageStatuses.map((status) => (
-                      <option key={status.id} value={status.id}>{zh ? status.zh : status.en}</option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label={tx(locale, "Reminder days before charge")}>
-                  <input
-                    className="input-control focus-ring w-full px-3 text-ink"
-                    inputMode="numeric"
-                    placeholder="3"
-                    type="text"
-                    value={recurringForm.reminder_days}
-                    onBlur={() => {
-                      if (recurringForm.reminder_days === "") onUpdateRecurringForm("reminder_days", "0");
-                    }}
-                    onChange={(event) => {
-                      const next = sanitizeNumericInput(event.target.value, false);
-                      if (next !== null) onUpdateRecurringForm("reminder_days", next);
-                    }}
-                  />
-                </Field>
-              </div>
-            )}
-
-            <Field label={tx(locale, "Notes")}>
-              <textarea
-                className="input-control focus-ring min-h-24 w-full resize-none px-3 py-3 text-ink"
-                placeholder={tx(locale, "Optional")}
-                value={recurringForm.notes}
-                onChange={(event) => onUpdateRecurringForm("notes", event.target.value)}
-              />
-            </Field>
-
-            <button className="primary-button focus-ring flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-4 font-medium" type="submit">
-              <Plus size={17} />
-              {recurringEditingId ? (tx(locale, "Update recurring expense")) : (tx(locale, "Save recurring expense"))}
-            </button>
-          </form>
-        </section>
-
-        <section className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <MetricCard label={tx(locale, "Monthly recurring")} value={recurringMonthlyTotal} trend={activeRecurringExpenses.length ? -1 : undefined} icon={<ReceiptText size={20} />} />
-            <MetricCard label={tx(locale, "Subscription annual cost")} value={subscriptionAnnualTotal} trend={activeSubscriptions.length ? -1 : undefined} icon={<ReceiptText size={20} />} />
-            <MetricCard label={tx(locale, "Review candidates")} value={String(subscriptionsToReview.length)} trend={subscriptionsToReview.length ? -1 : undefined} icon={<ListChecks size={20} />} />
-          </div>
-
-          <section className="glass-panel apple-card p-5">
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-xl font-semibold text-ink">{tx(locale, "Recurring expenses and subscriptions")}</h3>
-                <p className="mt-1 text-sm text-titanium">{tx(locale, "Sorted by next due date. Inactive items are kept but excluded from summaries.")}</p>
-              </div>
-              <button
-                aria-label={tx(locale, "Expand recurring expenses and subscriptions")}
-                className="focus-ring rounded-full border border-line p-2 text-titanium transition hover:bg-white/10 hover:text-ink"
-                onClick={() => setExpandedList("recurring")}
-                type="button"
-              >
-                <Maximize2 size={17} />
-              </button>
-            </div>
-
-            {!recurringExpenses.length ? (
-              <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">
-                {tx(locale, "Add your first recurring expense to track subscriptions and fixed bills.")}
-              </div>
-            ) : (
-              <div className="grid max-h-[520px] gap-3 overflow-y-auto pr-1">
-                {recurringExpenses.map((expense) => (
-                  <article className={clsx("subtle-panel apple-card-sm p-4", !expense.is_active && "opacity-60")} key={expense.id}>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <button className="flex min-w-0 items-start gap-3 text-left" onClick={() => onEditRecurring(expense)} type="button">
-                        <BrandIcon name={expense.name} />
-                        <span className="min-w-0">
-                          <span className="block truncate font-semibold text-ink">{expense.name}</span>
-                          <span className="mt-1 block text-xs text-titanium">
-                            {getRecurringCategoryLabel(expense.category, locale)} · {expense.frequency === "monthly" ? (tx(locale, "Monthly")) : (tx(locale, "Yearly"))}
-                          </span>
-                          {expense.is_subscription && (
-                            <span className="mt-2 inline-flex rounded-full bg-white/10 px-2.5 py-1 text-xs text-titanium">
-                              {getSubscriptionUsageLabel(expense.usage_status ?? "active", locale)}
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                      <div className="text-right">
-                        <p className="font-semibold text-ink">{money.fmtAmountFull(expense.amount, expense.currency)}</p>
-                        {expense.is_subscription && <p className="mt-1 text-xs text-titanium">{tx(locale, "Annual")}: {formatRecurringAnnualizedAmount(expense, money)}</p>}
-                        <p className="mt-1 text-xs text-titanium">{tx(locale, "Next")}: {formatDateOnly(expense.next_due_date, locale)}</p>
-                      </div>
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                      <span />
-                      <div className="flex items-center gap-2">
-                        {expense.is_subscription && daysUntil(expense.next_due_date) <= (expense.reminder_days ?? 3) && (
-                          <span className="rounded-full bg-amber/10 px-2.5 py-1 text-xs text-amber">{tx(locale, "Due soon")}</span>
-                        )}
-                        {!expense.is_active && <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-titanium">{tx(locale, "Inactive")}</span>}
-                        <button
-                          aria-label={zh ? `刪除 ${expense.name}` : `Delete ${expense.name}`}
-                          className="focus-ring rounded-xl border border-line p-2 text-titanium transition hover:bg-rose/10 hover:text-rose"
-                          onClick={() => onDeleteRecurring(expense.id)}
-                          type="button"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {subscriptionsToReview.length > 0 && (
-            <section className="glass-panel apple-card p-5">
-              <h3 className="mb-4 text-xl font-semibold text-ink">{tx(locale, "Review or cancel candidates")}</h3>
-              <div className="space-y-3">
-                {subscriptionsToReview.map((expense) => (
-                  <div className="flex items-center justify-between gap-4 rounded-2xl border border-amber/20 bg-amber/5 p-3 text-sm" key={expense.id}>
-                    <div>
-                      <p className="font-medium text-ink">{expense.name}</p>
-                      <p className="text-xs text-titanium">{getSubscriptionUsageLabel(expense.usage_status ?? "active", locale)} · {formatRecurringAnnualizedAmount(expense, money)} / {tx(locale, "year")}</p>
-                    </div>
-                    <button className="focus-ring rounded-full border border-line px-3 py-2 text-xs text-titanium hover:text-ink" onClick={() => onEditRecurring(expense)} type="button">
-                      {tx(locale, "Review")}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {upcomingSubscriptionAlerts.length > 0 && (
-            <section className="glass-panel apple-card p-5">
-              <h3 className="mb-4 text-xl font-semibold text-ink">{tx(locale, "Subscription charge reminders")}</h3>
-              <div className="space-y-3">
-                {upcomingSubscriptionAlerts.map((expense) => (
-                  <div className="flex items-center justify-between gap-4 text-sm" key={expense.id}>
-                    <div>
-                      <p className="font-medium text-ink">{expense.name}</p>
-                      <p className="text-xs text-titanium">{tx(locale, "In")} {Math.max(0, daysUntil(expense.next_due_date))} {tx(locale, "days")}</p>
-                    </div>
-                    <p className="font-semibold text-ink">{money.fmtAmountFull(expense.amount, expense.currency)}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {upcomingRecurringExpenses.length > 0 && (
-            <section className="glass-panel apple-card p-5">
-              <h3 className="mb-4 text-xl font-semibold text-ink">{tx(locale, "Upcoming charges")}</h3>
-              <div className="space-y-3">
-                {upcomingRecurringExpenses.map((expense) => (
-                  <div className="flex items-center justify-between gap-4 text-sm" key={expense.id}>
-                    <div>
-                      <p className="font-medium text-ink">{expense.name}</p>
-                      <p className="text-xs text-titanium">{formatDateOnly(expense.next_due_date, locale)}</p>
-                    </div>
-                    <p className="font-semibold text-ink">{money.fmtAmountFull(expense.amount, expense.currency)}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </section>
-      </div>
-      )}
-
-      {cashflowMode === "debts" && (
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[420px_1fr]">
-        <section className="glass-panel apple-card self-start p-5">
-          <div className="mb-5 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-2xl font-semibold tracking-[-0.035em] text-ink">{debtEditingId ? (tx(locale, "Edit loan / debt")) : (tx(locale, "Add loan / debt"))}</h3>
-              <p className="mt-1 text-sm text-titanium">{tx(locale, "Manually track mortgages, car loans, student loans, credit cards, and other debts.")}</p>
-            </div>
-            {debtEditingId && (
-              <button className="focus-ring rounded-full border border-line px-3 py-2 text-xs text-titanium hover:text-ink" onClick={onResetDebt} type="button">
-                {tx(locale, "Cancel edit")}
-              </button>
-            )}
-          </div>
-
-          <form className="space-y-4" onSubmit={onSaveDebt}>
-            <Field label={tx(locale, "Name")}>
-              <input
-                className="input-control focus-ring w-full px-3 text-ink"
-                placeholder={tx(locale, "e.g. Mortgage, car loan, card installment")}
-                value={debtForm.name}
-                onChange={(event) => onUpdateDebtForm("name", event.target.value)}
-                required
-              />
-            </Field>
-
-            <Field label={tx(locale, "Type")}>
-              <select className="input-control focus-ring w-full px-3 text-ink" value={debtForm.debt_type} onChange={(event) => onUpdateDebtForm("debt_type", event.target.value as DebtType)}>
-                {debtTypes.map((type) => (
-                  <option key={type.id} value={type.id}>{zh ? type.zh : type.en}</option>
-                ))}
-              </select>
-            </Field>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={`${tx(locale, "Original principal")} · ${debtForm.currency}`}>
-                <NumericInput value={debtForm.original_principal} onChange={(value) => onUpdateDebtForm("original_principal", value)} />
-              </Field>
-              <Field label={`${tx(locale, "Remaining principal")} · ${debtForm.currency}`}>
-                <NumericInput value={debtForm.remaining_principal} onChange={(value) => onUpdateDebtForm("remaining_principal", value)} />
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={tx(locale, "APR %")}>
-                <NumericInput value={debtForm.interest_rate} onChange={(value) => onUpdateDebtForm("interest_rate", value)} />
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={`${tx(locale, "Monthly payment")} · ${debtForm.currency}`}>
-                <NumericInput value={debtForm.minimum_payment} onChange={(value) => onUpdateDebtForm("minimum_payment", value)} />
-              </Field>
-              <Field label={tx(locale, "Next payment date")}>
-                <input className="input-control focus-ring w-full px-3 text-ink" type="date" value={debtForm.next_payment_date} onChange={(event) => onUpdateDebtForm("next_payment_date", event.target.value)} required />
-              </Field>
-            </div>
-
-            <Field label={tx(locale, "Lender")}>
-              <input
-                className="input-control focus-ring w-full px-3 text-ink"
-                placeholder={tx(locale, "Bank, card issuer, private lender")}
-                value={debtForm.lender}
-                onChange={(event) => onUpdateDebtForm("lender", event.target.value)}
-              />
-            </Field>
-
-            <label className="input-control flex items-center gap-3 px-3 text-sm text-ink">
-              <input checked={debtForm.is_active} onChange={(event) => onUpdateDebtForm("is_active", event.target.checked)} type="checkbox" />
-              {tx(locale, "Active / still owed")}
-            </label>
-
-            <Field label={tx(locale, "Notes")}>
-              <textarea
-                className="input-control focus-ring min-h-24 w-full resize-none px-3 py-3 text-ink"
-                placeholder={tx(locale, "Optional")}
-                value={debtForm.notes}
-                onChange={(event) => onUpdateDebtForm("notes", event.target.value)}
-              />
-            </Field>
-
-            <button className="primary-button focus-ring flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-4 font-medium" type="submit">
-              <Plus size={17} />
-              {debtEditingId ? (tx(locale, "Update debt")) : (tx(locale, "Save debt"))}
-            </button>
-          </form>
-        </section>
-
-        <section className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <MetricCard label={tx(locale, "Remaining debt")} value={totalDebtPrincipal} trend={activeDebts.length ? -1 : undefined} icon={<ReceiptText size={20} />} />
-            <MetricCard label={tx(locale, "Monthly minimums")} value={totalDebtMonthlyPayment} trend={activeDebts.length ? -1 : undefined} icon={<ReceiptText size={20} />} />
-            <MetricCard label={tx(locale, "Highest APR")} value={highestInterestDebt ? `${highestInterestDebt.interest_rate.toFixed(2)}%` : "0.00%"} trend={highestInterestDebt?.interest_rate ? -1 : undefined} icon={<Activity size={20} />} />
-          </div>
-
-          <section className="glass-panel apple-card p-5">
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-xl font-semibold text-ink">{tx(locale, "Loans and debts")}</h3>
-                <p className="mt-1 text-sm text-titanium">{tx(locale, "Sorted by next payment date. Inactive debts are kept but excluded from summaries.")}</p>
-              </div>
-              <button
-                aria-label={tx(locale, "Expand loans and debts")}
-                className="focus-ring rounded-full border border-line p-2 text-titanium transition hover:bg-white/10 hover:text-ink"
-                onClick={() => setExpandedList("debts")}
-                type="button"
-              >
-                <Maximize2 size={17} />
-              </button>
-            </div>
-
-            {!debts.length ? (
-              <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">
-                {tx(locale, "Add your first debt to track principal and payment details.")}
-              </div>
-            ) : (
-              <div className="grid max-h-[520px] gap-3 overflow-y-auto pr-1">
-                {debts.map((debt) => (
-                  <article className={clsx("subtle-panel apple-card-sm p-4", !debt.is_active && "opacity-60")} key={debt.id}>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <button className="text-left" onClick={() => onEditDebt(debt)} type="button">
-                        <span className="block font-semibold text-ink">{debt.name}</span>
-                        <span className="mt-1 block text-xs text-titanium">{getDebtTypeLabel(debt.debt_type, locale)} · {debt.lender || (tx(locale, "No lender"))}</span>
-                      </button>
-                      <div className="text-right">
-                        <p className="font-semibold text-ink">{money.fmtAmountFull(debt.remaining_principal, debt.currency)}</p>
-                        <p className="mt-1 text-xs text-titanium">{tx(locale, "APR")}: {debt.interest_rate.toFixed(2)}%</p>
-                      </div>
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-xs text-titanium">{tx(locale, "Next payment")}: {formatDateOnly(debt.next_payment_date, locale)} · {money.fmtAmountFull(debt.minimum_payment, debt.currency)}</p>
-                      <div className="flex items-center gap-2">
-                        {!debt.is_active && <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-titanium">{tx(locale, "Inactive")}</span>}
-                        <button
-                          aria-label={zh ? `刪除 ${debt.name}` : `Delete ${debt.name}`}
-                          className="focus-ring rounded-xl border border-line p-2 text-titanium transition hover:bg-rose/10 hover:text-rose"
-                          onClick={() => onDeleteDebt(debt.id)}
-                          type="button"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {upcomingDebtPayments.length > 0 && (
-            <section className="glass-panel apple-card p-5">
-              <h3 className="mb-4 text-xl font-semibold text-ink">{tx(locale, "Upcoming debt payments")}</h3>
-              <div className="space-y-3">
-                {upcomingDebtPayments.map((debt) => (
-                  <div className="flex items-center justify-between gap-4 text-sm" key={debt.id}>
-                    <div>
-                      <p className="font-medium text-ink">{debt.name}</p>
-                      <p className="text-xs text-titanium">{formatDateOnly(debt.next_payment_date, locale)}</p>
-                    </div>
-                    <p className="font-semibold text-ink">{money.fmtAmountFull(debt.minimum_payment, debt.currency)}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </section>
-      </div>
       )}
 
       {cashflowMode === "budgets" && (
@@ -3429,20 +2439,18 @@ function CashflowView({
       {expandedList === "transactions" && (
         <ExpandedListModal
           title={transactionHistoryTitle}
-          subtitle={zh ? `${transactionHistoryPeriod}，共 ${filteredSelectedMonthTransactions.length} 筆` : `${transactionHistoryPeriod}, ${filteredSelectedMonthTransactions.length} records`}
+          subtitle={zh ? `${selectedMonthLabel}，共 ${filteredSelectedMonthTransactions.length} 筆` : `${selectedMonthLabel}, ${filteredSelectedMonthTransactions.length} records`}
           onClose={() => setExpandedList(null)}
         >
-          {transactionHistoryFilter !== "today" && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <button className="focus-ring rounded-full border border-line px-3 py-2 text-sm text-titanium hover:text-ink" onClick={() => changeSelectedHistoryMonth(-1)} type="button">
-                {tx(locale, "Prev month")}
-              </button>
-              <p className="font-semibold text-ink">{selectedMonthLabel}</p>
-              <button className="focus-ring rounded-full border border-line px-3 py-2 text-sm text-titanium hover:text-ink" onClick={() => changeSelectedHistoryMonth(1)} type="button">
-                {tx(locale, "Next month")}
-              </button>
-            </div>
-          )}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <button className="focus-ring rounded-full border border-line px-3 py-2 text-sm text-titanium hover:text-ink" onClick={() => changeSelectedHistoryMonth(-1)} type="button">
+              {tx(locale, "Prev month")}
+            </button>
+            <p className="font-semibold text-ink">{selectedMonthLabel}</p>
+            <button className="focus-ring rounded-full border border-line px-3 py-2 text-sm text-titanium hover:text-ink" onClick={() => changeSelectedHistoryMonth(1)} type="button">
+              {tx(locale, "Next month")}
+            </button>
+          </div>
           {!filteredSelectedMonthTransactions.length ? (
             <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">
               {tx(locale, "There are no matching records.")}
@@ -3452,7 +2460,11 @@ function CashflowView({
               {filteredSelectedMonthTransactions.map((transaction) => (
                 <article className="subtle-panel apple-card-sm p-4" key={transaction.id}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <button className="text-left" onClick={() => onEdit(transaction)} type="button">
+                    <button className="text-left" onClick={() => {
+                      onEdit(transaction);
+                      setExpandedList(null);
+                      setCashflowMode("transactions");
+                    }} type="button">
                       <span className="block font-semibold text-ink">{transaction.description}</span>
                       <span className="mt-1 block text-xs text-titanium">{formatDateOnly(transaction.transaction_date, locale)} · {getCategoryLabel(transaction.category, locale)}</span>
                       {transaction.notes && <span className="mt-1 block text-xs text-titanium">{transaction.notes}</span>}
@@ -3478,328 +2490,6 @@ function CashflowView({
         </ExpandedListModal>
       )}
 
-      {expandedList === "recurring" && (
-        <ExpandedListModal
-          title={tx(locale, "All Recurring Expenses and Subscriptions")}
-          subtitle={zh ? `共 ${recurringExpenses.length} 筆，未啟用項目不計入摘要。` : `${recurringExpenses.length} items. Inactive items are excluded from summaries.`}
-          onClose={() => setExpandedList(null)}
-        >
-          {!recurringExpenses.length ? (
-            <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">
-              {tx(locale, "No recurring expenses yet.")}
-            </div>
-          ) : (
-            <div className="grid gap-3">
-              {recurringExpenses.map((expense) => (
-                <article className={clsx("subtle-panel apple-card-sm p-4", !expense.is_active && "opacity-60")} key={expense.id}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <button className="flex min-w-0 items-start gap-3 text-left" onClick={() => onEditRecurring(expense)} type="button">
-                      <BrandIcon name={expense.name} />
-                      <span className="min-w-0">
-                        <span className="block truncate font-semibold text-ink">{expense.name}</span>
-                        <span className="mt-1 block text-xs text-titanium">
-                          {getRecurringCategoryLabel(expense.category, locale)} · {expense.frequency === "monthly" ? (tx(locale, "Monthly")) : (tx(locale, "Yearly"))} · {tx(locale, "Next")} {formatDateOnly(expense.next_due_date, locale)}
-                        </span>
-                        {expense.is_subscription && (
-                          <span className="mt-2 inline-flex rounded-full bg-white/10 px-2.5 py-1 text-xs text-titanium">
-                            {getSubscriptionUsageLabel(expense.usage_status ?? "active", locale)}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                    <div className="text-right">
-                      <p className="font-semibold text-ink">{money.fmtAmountFull(expense.amount, expense.currency)}</p>
-                      {expense.is_subscription && <p className="mt-1 text-xs text-titanium">{tx(locale, "Annual")}: {formatRecurringAnnualizedAmount(expense, money)}</p>}
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <span />
-                    <button
-                      aria-label={zh ? `刪除 ${expense.name}` : `Delete ${expense.name}`}
-                      className="focus-ring rounded-xl border border-line p-2 text-titanium transition hover:bg-rose/10 hover:text-rose"
-                      onClick={() => onDeleteRecurring(expense.id)}
-                      type="button"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </ExpandedListModal>
-      )}
-
-      {expandedList === "debts" && (
-        <ExpandedListModal
-          title={tx(locale, "All Loans and Debts")}
-          subtitle={zh ? `共 ${debts.length} 筆，未啟用項目不計入摘要。` : `${debts.length} items. Inactive debts are excluded from summaries.`}
-          onClose={() => setExpandedList(null)}
-        >
-          {!debts.length ? (
-            <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">
-              {tx(locale, "No loans or debts yet.")}
-            </div>
-          ) : (
-            <div className="grid gap-3">
-              {debts.map((debt) => (
-                <article className={clsx("subtle-panel apple-card-sm p-4", !debt.is_active && "opacity-60")} key={debt.id}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <button className="text-left" onClick={() => onEditDebt(debt)} type="button">
-                      <span className="block font-semibold text-ink">{debt.name}</span>
-                      <span className="mt-1 block text-xs text-titanium">{getDebtTypeLabel(debt.debt_type, locale)} · {debt.lender || (tx(locale, "No lender"))}</span>
-                    </button>
-                    <div className="text-right">
-                      <p className="font-semibold text-ink">{money.fmtAmountFull(debt.remaining_principal, debt.currency)}</p>
-                      <p className="mt-1 text-xs text-titanium">{tx(locale, "APR")}: {debt.interest_rate.toFixed(2)}%</p>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-xs text-titanium">{tx(locale, "Next payment")}: {formatDateOnly(debt.next_payment_date, locale)} · {money.fmtAmountFull(debt.minimum_payment, debt.currency)}</p>
-                    <button
-                      aria-label={zh ? `刪除 ${debt.name}` : `Delete ${debt.name}`}
-                      className="focus-ring rounded-xl border border-line p-2 text-titanium transition hover:bg-rose/10 hover:text-rose"
-                      onClick={() => onDeleteDebt(debt.id)}
-                      type="button"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </ExpandedListModal>
-      )}
-    </div>
-  );
-}
-
-function HoldingsView({
-  demo,
-  editingId,
-  editingWalletCost,
-  enriched,
-  error,
-  form,
-  investmentTransactions,
-  locale,
-  saving,
-  t,
-  userId,
-  onClearAll,
-  onDelete,
-  onEdit,
-  onSell,
-  onReset,
-  onSave,
-  onUpdateForm,
-  onHoldingsChanged,
-}: {
-  demo: boolean;
-  editingId: string | null;
-  editingWalletCost: boolean;
-  enriched: EnrichedHolding[];
-  error: string;
-  form: HoldingInput;
-  investmentTransactions?: InvestmentTransaction[];
-  locale: Locale;
-  saving: boolean;
-  t: ReturnType<typeof getDictionary>;
-  userId: string;
-  onClearAll: () => void;
-  onDelete: (id: string) => void;
-  onEdit: (holding: Holding) => void;
-  onSell?: (holding: EnrichedHolding) => void;
-  onReset: () => void;
-  onSave: (event: React.FormEvent<HTMLFormElement>) => void;
-  onUpdateForm: <K extends keyof HoldingInput>(key: K, value: HoldingInput[K]) => void;
-  onHoldingsChanged: () => Promise<void>;
-}) {
-  const [addMode, setAddMode] = useState<"form" | "import" | "wallet">("form");
-  const [holdingsView, setHoldingsView] = useState<"bubbles" | "list">(() => {
-    if (typeof window === "undefined") return "list";
-    return window.localStorage.getItem("holdingsView") === "list" ? "list" : "bubbles";
-  });
-  const [selectedBubble, setSelectedBubble] = useState<EnrichedHolding | null>(null);
-
-  function selectHoldingsView(next: "bubbles" | "list") {
-    setHoldingsView(next);
-    setSelectedBubble(null);
-    window.localStorage.setItem("holdingsView", next);
-  }
-  const editingWalletHolding = editingWalletCost
-    ? enriched.find((holding) => holding.id === editingId) ?? null
-    : null;
-
-  useEffect(() => {
-    if (editingId) setAddMode("form");
-  }, [editingId]);
-
-  return (
-    <div className="space-y-6">
-      {!editingId && <div className="pill-panel inline-flex p-1">
-        {([
-          { id: "form", label: tx(locale, "Manual") },
-          { id: "import", label: tx(locale, "Import Excel") },
-          { id: "wallet", label: tx(locale, "Address tracking") },
-        ] as const).map((option) => (
-          <button
-            aria-pressed={addMode === option.id}
-            className={clsx("focus-ring min-h-10 rounded-full px-4 text-sm", addMode === option.id ? "primary-button" : "text-titanium")}
-            key={option.id}
-            onClick={() => setAddMode(option.id)}
-            type="button"
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>}
-      {addMode === "wallet" ? (
-        <WalletTracker demo={demo} locale={locale} userId={userId} onHoldingsChanged={onHoldingsChanged} />
-      ) : (
-        <div className="space-y-5">
-          <section className="glass-panel apple-card p-5">
-            <h3 className="mb-6 text-xl font-semibold text-ink">
-              {editingId
-                ? editingWalletCost ? tx(locale, "Edit cost") : t.editHolding
-                : addMode === "import" ? tx(locale, "Import Excel") : tx(locale, "Add holding")}
-            </h3>
-            {editingId || addMode === "form" ? (
-              <HoldingForm
-                editing={Boolean(editingId)}
-                error={error}
-                form={form}
-                key={editingId ?? "new"}
-                layout="page"
-                locale={locale}
-                saving={saving}
-                walletHolding={editingWalletHolding}
-                onCancel={editingId ? onReset : undefined}
-                onSave={onSave}
-                onUpdate={onUpdateForm}
-              />
-            ) : (
-              <HoldingsImport
-                demo={demo}
-                embedded
-                existingHoldings={enriched}
-                locale={locale}
-                userId={userId}
-                onHoldingsChanged={onHoldingsChanged}
-              />
-            )}
-          </section>
-
-          <section className="glass-panel apple-card p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <h3 className="text-xl font-semibold text-ink">{t.holdings}</h3>
-                <div className="pill-panel inline-flex p-1">
-                  {([
-                    { id: "bubbles", label: tx(locale, "Bubbles") },
-                    { id: "list", label: tx(locale, "List") },
-                  ] as const).map((option) => (
-                    <button
-                      aria-pressed={holdingsView === option.id}
-                      className={clsx("focus-ring rounded-full px-4 py-1.5 text-sm", holdingsView === option.id ? "primary-button" : "text-titanium")}
-                      key={option.id}
-                      onClick={() => selectHoldingsView(option.id)}
-                      type="button"
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {enriched.length > 0 && (
-                <button
-                  className="focus-ring inline-flex items-center gap-2 rounded-full border border-rose/30 px-4 py-2 text-sm font-medium text-rose transition hover:bg-rose/10"
-                  onClick={onClearAll}
-                  type="button"
-                >
-                  <Trash2 size={15} />
-                  {tx(locale, "Clear all holdings")}
-                </button>
-              )}
-            </div>
-            {holdingsView === "bubbles" ? (
-              <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] xl:items-start">
-                <div>
-                  <div className="mx-auto max-w-[640px]">
-                    <HoldingBubbles
-                      holdings={enriched}
-                      locale={locale}
-                      selectedId={selectedBubble?.id ?? null}
-                      onSelect={(holding) => setSelectedBubble((current) => current?.id === holding.id ? null : holding)}
-                    />
-                  </div>
-                  <p className="mt-3 text-center text-xs text-titanium">
-                    {tx(locale, "Bubble size shows weight, color shows today's move. Tap a bubble for details.")}
-                  </p>
-                </div>
-                {selectedBubble && (() => {
-                  const holding = enriched.find((item) => item.id === selectedBubble.id) ?? selectedBubble;
-                  return (
-                    <div className="subtle-panel apple-card-sm p-5">
-                      <p className="truncate text-lg font-semibold text-ink">{holding.symbol}</p>
-                      <p className="mb-4 mt-0.5 truncate text-sm text-titanium">{holding.name}</p>
-                      <HoldingFacts holding={holding} locale={locale} />
-                      {!demo && (
-                        <div className={clsx("mt-4 grid gap-2", holding.source_kind === "wallet" || !onSell ? "grid-cols-2" : "grid-cols-3")}>
-                          {holding.source_kind !== "wallet" && onSell && (
-                            <button
-                              className="focus-ring flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-rose/30 bg-rose/10 text-sm font-semibold text-rose transition hover:bg-rose/20"
-                              onClick={() => onSell(holding)}
-                              type="button"
-                            >
-                              <TrendingDown size={14} />
-                              {getRecordSaleLabel(locale)}
-                            </button>
-                          )}
-                          <button
-                            className="focus-ring flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-line bg-[var(--surface-muted)] text-sm font-semibold text-ink transition hover:bg-white/10"
-                            onClick={() => onEdit(holding)}
-                            type="button"
-                          >
-                            <Pencil size={14} />
-                            {tx(locale, "Edit")}
-                          </button>
-                          {holding.source_kind !== "wallet" && (
-                            <button
-                              className="focus-ring flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-rose/30 bg-rose/10 text-sm font-semibold text-rose transition hover:bg-rose/20"
-                              onClick={() => {
-                                setSelectedBubble(null);
-                                onDelete(holding.id);
-                              }}
-                              type="button"
-                            >
-                              <Trash2 size={14} />
-                              {tx(locale, "Delete holding")}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-            ) : (
-              <HoldingsTable
-                enriched={enriched}
-                locale={locale}
-                t={t}
-                onDelete={onDelete}
-                onEdit={onEdit}
-                onSell={onSell}
-              />
-            )}
-          </section>
-          {investmentTransactions && (
-            <InvestmentHistoryPanel locale={locale} transactions={investmentTransactions} />
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -3859,818 +2549,6 @@ function BudgetRowsList({
           </div>
         </article>
       ))}
-    </div>
-  );
-}
-
-function HoldingQuantitySummary({
-  enriched,
-  locale,
-  t,
-}: {
-  enriched: EnrichedHolding[];
-  locale: Locale;
-  t: ReturnType<typeof getDictionary>;
-}) {
-  const zh = locale === "zh";
-  const labels = {
-    zh: { unit: "種資產", otherStocks: "其他市場股票" },
-    en: { unit: "distinct assets", otherStocks: "Other stock markets" },
-    ja: { unit: "種類の資産", otherStocks: "その他市場の株式" },
-    ko: { unit: "종 자산", otherStocks: "기타 시장 주식" },
-    es: { unit: "activos distintos", otherStocks: "Otros mercados bursátiles" },
-  }[locale];
-  const summary = useMemo(() => {
-    const groups = enriched.reduce<Map<string, { assetType: AssetType; name: string; quantity: number; symbol: string }>>((acc, holding) => {
-      const symbol = holding.symbol.toUpperCase();
-      const key = `${holding.asset_type}:${symbol}`;
-      const current = acc.get(key);
-      acc.set(key, {
-        assetType: holding.asset_type,
-        name: current?.name ?? holding.name,
-        quantity: (current?.quantity ?? 0) + holding.quantity,
-        symbol,
-      });
-      return acc;
-    }, new Map());
-
-    return [...groups.values()].sort((a, b) => {
-      const typeOrder = ["stock", "tw_stock", "us_stock", "crypto"];
-      const typeDiff = typeOrder.indexOf(a.assetType) - typeOrder.indexOf(b.assetType);
-      if (typeDiff !== 0) return typeDiff;
-      return a.symbol.localeCompare(b.symbol);
-    });
-  }, [enriched]);
-
-  const typeOrder: AssetType[] = ["stock", "tw_stock", "us_stock", "crypto"];
-  const typeIcons: Record<AssetType, React.ReactNode> = {
-    crypto: <WalletCards aria-hidden="true" size={19} />,
-    stock: <LineChartIcon aria-hidden="true" size={19} />,
-    tw_stock: <BarChart3 aria-hidden="true" size={19} />,
-    us_stock: <LineChartIcon aria-hidden="true" size={19} />,
-  };
-  const typeTone: Record<AssetType, string> = {
-    crypto: "text-mint",
-    stock: "text-blue",
-    tw_stock: "text-amber",
-    us_stock: "text-blue",
-  };
-  const groupedSummary = typeOrder.map((assetType) => ({
-    assetType,
-    items: summary.filter((item) => item.assetType === assetType),
-  })).filter((group) => group.items.length);
-
-  if (!summary.length) {
-    return (
-      <section className="glass-panel apple-card p-8 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-titanium">
-          <ListChecks aria-hidden="true" size={22} />
-        </div>
-        <h3 className="mt-4 text-xl font-semibold text-ink">{tx(locale, "No quantities yet")}</h3>
-        <p className="mt-2 text-sm text-titanium">
-          {tx(locale, "Add a holding or sync a wallet to see asset quantities here.")}
-        </p>
-      </section>
-    );
-  }
-
-  return (
-    <div className="space-y-5">
-      <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1 px-1 text-sm text-titanium">
-        <span><span className="text-lg font-semibold text-ink">{summary.length}</span> {labels.unit}</span>
-        {groupedSummary.map(({ assetType, items }) => (
-          <span key={assetType}>{assetType === "stock" ? labels.otherStocks : t[assetType]} <span className="font-semibold text-ink">{items.length}</span></span>
-        ))}
-      </p>
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        {groupedSummary.map((group) => (
-          <section className="glass-panel apple-card p-5 sm:p-6" key={group.assetType}>
-          <div className="mb-5 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <span className={clsx("flex h-10 w-10 items-center justify-center rounded-2xl bg-white/10", typeTone[group.assetType])}>
-                {typeIcons[group.assetType]}
-              </span>
-              <div>
-                <h4 className="text-xl font-semibold text-ink">{group.assetType === "stock" ? labels.otherStocks : t[group.assetType]}</h4>
-                <p className="mt-0.5 text-xs text-titanium">
-                  {zh ? `${group.items.length} 種資產` : `${group.items.length} ${group.items.length === 1 ? "asset" : "assets"}`}
-                </p>
-              </div>
-            </div>
-            <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-titanium">
-              {tx(locale, "Symbols aggregated")}
-            </span>
-          </div>
-
-          <div className={clsx("grid gap-3", group.items.length > 1 && "sm:grid-cols-2")}>
-            {group.items.map((item) => (
-              <article
-                className="subtle-panel apple-card-sm group relative overflow-hidden p-5 transition-transform duration-200 hover:-translate-y-0.5"
-                key={`${item.assetType}:${item.symbol}`}
-              >
-                <div
-                  aria-hidden="true"
-                  className={clsx(
-                    "absolute inset-x-0 top-0 h-1",
-                    item.assetType === "tw_stock" && "bg-amber",
-                    item.assetType === "us_stock" && "bg-blue",
-                    item.assetType === "crypto" && "bg-mint",
-                  )}
-                />
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-lg font-semibold tracking-[-0.02em] text-ink">{item.symbol}</p>
-                    <p className="mt-0.5 truncate text-xs text-titanium">{item.name}</p>
-                  </div>
-                  <span className={clsx("flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10", typeTone[item.assetType])}>
-                    {typeIcons[item.assetType]}
-                  </span>
-                </div>
-
-                <div className="my-5 h-px bg-line" />
-
-                <p className="text-xs font-medium uppercase tracking-[0.12em] text-titanium">
-                  {tx(locale, "Current quantity")}
-                </p>
-                <p className="mt-2 break-words text-2xl font-semibold tracking-[-0.04em] text-ink">
-                  {formatHoldingQuantity(item.quantity, item.assetType, locale)}
-                </p>
-
-                {item.assetType === "tw_stock" && (
-                  <div className="mt-4 flex items-center justify-between rounded-xl bg-white/10 px-3 py-2">
-                    <span className="text-xs text-titanium">{tx(locale, "Share equivalent")}</span>
-                    <span className="text-xs font-semibold text-ink">{formatTaiwanShares(item.quantity, locale)}</span>
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-          </section>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function AnalysisView({
-  assetMix,
-  currencyMix,
-  enriched,
-  investmentPerformance,
-  locale,
-  t,
-}: {
-  assetMix: Array<{ name: string; value: number }>;
-  currencyMix: Array<{ name: string; value: number }>;
-  enriched: EnrichedHolding[];
-  investmentPerformance: ReturnType<typeof getInvestmentPerformance>;
-  locale: Locale;
-  t: ReturnType<typeof getDictionary>;
-}) {
-  const money = useMoney();
-  const zh = locale === "zh";
-  const portfolioHoldings = aggregateHoldingsForOverview(enriched);
-  const topHoldings = portfolioHoldings.slice(0, 6);
-  const totalValue = portfolioHoldings.reduce((sum, holding) => sum + holding.valueUsd, 0);
-  const largestHolding = portfolioHoldings[0] ?? null;
-  const topThreeWeight = portfolioHoldings.slice(0, 3).reduce((sum, holding) => sum + holding.allocationPercent, 0);
-  const concentrationIndex = portfolioHoldings.reduce(
-    (sum, holding) => sum + Math.pow(holding.allocationPercent / 100, 2),
-    0,
-  );
-  const effectiveHoldings = concentrationIndex ? 1 / concentrationIndex : 0;
-  const knownCostValue = portfolioHoldings
-    .filter((holding) => holding.gainConfirmed)
-    .reduce((sum, holding) => sum + holding.valueUsd, 0);
-  const pricedValue = portfolioHoldings
-    .filter((holding) => Boolean(holding.quote))
-    .reduce((sum, holding) => sum + holding.valueUsd, 0);
-  const costCoverage = totalValue ? (knownCostValue / totalValue) * 100 : 0;
-  const priceCoverage = totalValue ? (pricedValue / totalValue) * 100 : 0;
-  const cryptoWeight = portfolioHoldings
-    .filter((holding) => holding.asset_type === "crypto")
-    .reduce((sum, holding) => sum + holding.allocationPercent, 0);
-  const knownCostHoldings = portfolioHoldings.filter(
-    (holding) => holding.gainConfirmed && holding.costBasisUsd > 0,
-  );
-  const gainContributors = [...knownCostHoldings]
-    .sort((a, b) => Math.abs(b.gainUsd) - Math.abs(a.gainUsd))
-    .slice(0, 5);
-  const dayContributors = [...portfolioHoldings]
-    .filter((holding) => holding.quote)
-    .sort((a, b) => Math.abs(b.dayChangeUsd) - Math.abs(a.dayChangeUsd))
-    .slice(0, 5);
-  const maxGainContribution = Math.max(...gainContributors.map((holding) => Math.abs(holding.gainUsd)), 1);
-  const maxDayContribution = Math.max(...dayContributors.map((holding) => Math.abs(holding.dayChangeUsd)), 1);
-  const concentrationHigh = (largestHolding?.allocationPercent ?? 0) > 30;
-  const scenarios = [
-    {
-      name: tx(locale, "Broad risk-off"),
-      detail: tx(locale, "Stocks -10%, crypto -20%"),
-      shocks: { crypto: -0.2, stock: -0.1, tw_stock: -0.1, us_stock: -0.1 } satisfies Record<AssetType, number>,
-    },
-    {
-      name: tx(locale, "Equity correction"),
-      detail: tx(locale, "US and Taiwan stocks fall 15%"),
-      shocks: { crypto: 0, stock: -0.15, tw_stock: -0.15, us_stock: -0.15 } satisfies Record<AssetType, number>,
-    },
-    {
-      name: tx(locale, "Crypto drawdown"),
-      detail: tx(locale, "Crypto assets fall 30%"),
-      shocks: { crypto: -0.3, stock: 0, tw_stock: 0, us_stock: 0 } satisfies Record<AssetType, number>,
-    },
-  ].map((scenario) => {
-    const impact = portfolioHoldings.reduce(
-      (sum, holding) => sum + holding.valueUsd * scenario.shocks[holding.asset_type],
-      0,
-    );
-    return {
-      ...scenario,
-      impact,
-      impactPercent: totalValue ? (impact / totalValue) * 100 : 0,
-      remainingValue: totalValue + impact,
-    };
-  });
-  const riskFlags = [
-    {
-      detail: concentrationHigh
-        ? (tx(locale, "One asset exceeds 30%, increasing single-name risk."))
-        : (tx(locale, "No single asset exceeds 30%.")),
-      title: tx(locale, "Single-asset concentration"),
-      value: largestHolding ? `${largestHolding.symbol} ${largestHolding.allocationPercent.toFixed(1)}%` : "N/A",
-      warning: concentrationHigh,
-    },
-    {
-      detail: topThreeWeight > 65
-        ? (tx(locale, "The top three exceed 65%, limiting diversification."))
-        : (tx(locale, "Top-three concentration remains moderate.")),
-      title: tx(locale, "Top-three concentration"),
-      value: `${topThreeWeight.toFixed(1)}%`,
-      warning: topThreeWeight > 65,
-    },
-    {
-      detail: cryptoWeight > 35
-        ? (tx(locale, "High crypto exposure may amplify portfolio volatility."))
-        : (tx(locale, "Crypto exposure is below 35%.")),
-      title: tx(locale, "Crypto exposure"),
-      value: `${cryptoWeight.toFixed(1)}%`,
-      warning: cryptoWeight > 35,
-    },
-    {
-      detail: priceCoverage < 95
-        ? (tx(locale, "Missing prices may make valuation and allocation incomplete."))
-        : (tx(locale, "Market prices cover most portfolio value.")),
-      title: tx(locale, "Price coverage"),
-      value: `${priceCoverage.toFixed(1)}%`,
-      warning: priceCoverage < 95,
-    },
-  ];
-
-  return (
-    <div className="space-y-5">
-      <InvestmentPerformancePanel locale={locale} performance={investmentPerformance} />
-
-      <section className="glass-panel apple-card overflow-hidden p-5 sm:p-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-[var(--accent)]">{tx(locale, "Portfolio diagnostics")}</p>
-            <h3 className="mt-2 text-2xl font-semibold tracking-[-0.04em] text-ink sm:text-3xl">
-              {tx(locale, "Risk and quality snapshot")}
-            </h3>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-titanium">
-              {zh
-                ? "以目前持倉、市值、成本與單日價格變化衡量集中度、資料完整性及主要績效來源。"
-                : "Measures concentration, data quality, and key performance drivers using current positions, costs, and daily price changes."}
-            </p>
-          </div>
-          <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-titanium">
-            {zh ? `${portfolioHoldings.length} 種合併資產` : `${portfolioHoldings.length} aggregated assets`}
-          </span>
-        </div>
-        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <AnalysisMetric
-            detail={largestHolding?.symbol ?? "N/A"}
-            label={tx(locale, "Largest position")}
-            tone={concentrationHigh ? "warning" : "positive"}
-            value={`${(largestHolding?.allocationPercent ?? 0).toFixed(1)}%`}
-          />
-          <AnalysisMetric
-            detail={tx(locale, "Adjusted for position weights")}
-            label={tx(locale, "Effective holdings")}
-            tone={effectiveHoldings >= 5 ? "positive" : "warning"}
-            value={effectiveHoldings.toFixed(1)}
-          />
-          <AnalysisMetric
-            detail={t.breakEvenPrice}
-            label={t.gainCoverage}
-            tone={costCoverage >= 90 ? "positive" : "warning"}
-            value={`${costCoverage.toFixed(1)}%`}
-          />
-          <AnalysisMetric
-            detail={`${t.holdings} ${portfolioHoldings.length}`}
-            label={tx(locale, "Top-three weight")}
-            tone={topThreeWeight > 65 ? "warning" : "positive"}
-            value={`${topThreeWeight.toFixed(1)}%`}
-          />
-        </div>
-      </section>
-
-      <BacktestCard holdings={enriched} locale={locale} />
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <section className="glass-panel apple-card p-5">
-          <h3 className="mb-5 text-xl font-semibold text-ink">{t.assetMix}</h3>
-          <ChartPanel data={assetMix.map((item) => ({ ...item, name: t[item.name as AssetType] }))} />
-        </section>
-        <section className="glass-panel apple-card p-5">
-          <h3 className="mb-5 text-xl font-semibold text-ink">{t.currencyMix}</h3>
-          <ChartPanel data={currencyMix} />
-        </section>
-        <section className="glass-panel apple-card p-5">
-          <h3 className="mb-5 text-xl font-semibold text-ink">{t.topHoldings}</h3>
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={topHoldings.map((holding) => ({ name: holding.symbol, value: holding.valueUsd }))}>
-                <XAxis dataKey="name" stroke="rgb(var(--titanium))" />
-                <YAxis stroke="rgb(var(--titanium))" tickFormatter={(value) => `$${Number(value / 1000).toFixed(0)}k`} />
-                <Tooltip content={<ChartTooltip />} />
-                <Bar dataKey="value" radius={[6, 6, 0, 0]}>
-                  {topHoldings.map((holding, index) => (
-                    <Cell key={holding.id} fill={chartColors[index % chartColors.length]} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-        <section className="glass-panel apple-card p-5">
-          <h3 className="mb-5 text-xl font-semibold text-ink">{t.concentration}</h3>
-          <div className="subtle-panel apple-card-sm p-5">
-            <div className="flex items-center gap-3">
-              <ShieldCheck className={concentrationHigh ? "text-amber" : "text-mint"} size={26} />
-              <div>
-                <p className="text-lg font-semibold text-ink">
-                  {largestHolding ? `${largestHolding.symbol} ${largestHolding.allocationPercent.toFixed(1)}%` : "No holdings"}
-                </p>
-                <p className="mt-1 text-sm text-titanium">
-                  {concentrationHigh ? t.concentrationWarn : t.concentrationOk}
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="mt-5 space-y-3">
-            {topHoldings.slice(0, 4).map((holding) => (
-              <AllocationRow key={holding.id} holding={holding} />
-            ))}
-          </div>
-        </section>
-      </div>
-
-      <section className="glass-panel apple-card p-5 sm:p-6">
-        <div>
-          <h3 className="text-xl font-semibold text-ink">{tx(locale, "Risk monitor")}</h3>
-          <p className="mt-1 text-sm text-titanium">
-            {tx(locale, "Threshold-based checks for portfolio allocation and data quality.")}
-          </p>
-        </div>
-        <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {riskFlags.map((flag) => (
-            <div key={flag.title} className="subtle-panel apple-card-sm p-4">
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-sm font-medium text-titanium">{flag.title}</p>
-                <span className={clsx("mt-1 h-2.5 w-2.5 shrink-0 rounded-full", flag.warning ? "bg-amber" : "bg-mint")} />
-              </div>
-              <p className={clsx("mt-3 text-2xl font-semibold tracking-[-0.04em]", flag.warning ? "text-amber" : "text-ink")}>
-                {flag.value}
-              </p>
-              <p className="mt-2 text-xs leading-5 text-titanium">{flag.detail}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <ContributionPanel
-          emptyLabel={tx(locale, "Known costs are required for gain contribution analysis.")}
-          holdings={gainContributors}
-          locale={locale}
-          maxAbs={maxGainContribution}
-          mode="gain"
-          subtitle={tx(locale, "Assets contributing most to cumulative unrealized gain or loss.")}
-          title={tx(locale, "Gain/loss contribution")}
-        />
-        <ContributionPanel
-          emptyLabel={tx(locale, "Not enough daily price data is available.")}
-          holdings={dayContributors}
-          locale={locale}
-          maxAbs={maxDayContribution}
-          mode="day"
-          subtitle={tx(locale, "Ranked by dollar impact, not percentage movement alone.")}
-          title={tx(locale, "Daily risk contribution")}
-        />
-      </div>
-
-      <section className="glass-panel apple-card p-5 sm:p-6">
-        <div>
-          <h3 className="text-xl font-semibold text-ink">{tx(locale, "Stress scenarios")}</h3>
-          <p className="mt-1 text-sm leading-6 text-titanium">
-            {zh
-              ? "將固定跌幅套用到目前市值，估算一次性衝擊；這不是預測，也未納入資產相關性。"
-              : "Applies fixed shocks to current market values. These are estimates, not forecasts, and exclude correlations."}
-          </p>
-        </div>
-        <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
-          {scenarios.map((scenario) => (
-            <div key={scenario.name} className="subtle-panel apple-card-sm p-5">
-              <p className="text-sm font-semibold text-ink">{scenario.name}</p>
-              <p className="mt-1 text-xs leading-5 text-titanium">{scenario.detail}</p>
-              <p className="mt-5 text-2xl font-semibold tracking-[-0.04em] text-rose">
-                {money.fmtUsd(scenario.impact)}
-              </p>
-              <p className="mt-1 text-sm font-medium text-rose">{formatPercent(scenario.impactPercent)}</p>
-              <div className="mt-4 border-t border-line pt-3 text-xs text-titanium">
-                {tx(locale, "Estimated value after shock")}{" "}
-                <span className="font-semibold text-ink">{money.fmtUsd(scenario.remainingValue)}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <p className="px-1 text-xs leading-5 text-titanium">
-        {zh
-          ? "分析限制：目前沒有完整歷史價格序列，因此不顯示 Beta、Sharpe ratio、波動率或最大回撤，避免產生失真的專業指標。"
-          : "Analysis limitation: beta, Sharpe ratio, volatility, and maximum drawdown are omitted because complete historical price series are not yet available."}
-      </p>
-    </div>
-  );
-}
-
-function AnalysisMetric({
-  detail,
-  label,
-  tone,
-  value,
-}: {
-  detail: string;
-  label: string;
-  tone: "positive" | "warning";
-  value: string;
-}) {
-  return (
-    <div className="subtle-panel apple-card-sm p-4">
-      <p className="text-xs font-medium text-titanium">{label}</p>
-      <p className={clsx("mt-2 text-2xl font-semibold tracking-[-0.045em]", tone === "positive" ? "text-ink" : "text-amber")}>
-        {value}
-      </p>
-      <p className="mt-1 truncate text-xs text-titanium">{detail}</p>
-    </div>
-  );
-}
-
-function ContributionPanel({
-  emptyLabel,
-  holdings,
-  locale,
-  maxAbs,
-  mode,
-  subtitle,
-  title,
-}: {
-  emptyLabel: string;
-  holdings: EnrichedHolding[];
-  locale: Locale;
-  maxAbs: number;
-  mode: "gain" | "day";
-  subtitle: string;
-  title: string;
-}) {
-  const money = useMoney();
-  return (
-    <section className="glass-panel apple-card p-5 sm:p-6">
-      <h3 className="text-xl font-semibold text-ink">{title}</h3>
-      <p className="mt-1 text-sm leading-6 text-titanium">{subtitle}</p>
-      {holdings.length ? (
-        <div className="mt-5 space-y-4">
-          {holdings.map((holding) => {
-            const value = mode === "gain" ? holding.gainUsd : holding.dayChangeUsd;
-            const percent = mode === "gain" ? holding.gainPercent : (holding.quote?.dayChangePercent ?? 0);
-            return (
-              <div key={holding.id}>
-                <div className="flex items-end justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-ink">{holding.symbol}</p>
-                    <p className="truncate text-xs text-titanium">{holding.name}</p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className={clsx("text-sm font-semibold", value >= 0 ? "text-mint" : "text-rose")}>
-                      {money.fmtUsd(value)}
-                    </p>
-                    <p className={clsx("text-xs", percent >= 0 ? "text-mint" : "text-rose")}>
-                      {formatPercent(percent)}
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className={clsx("h-full rounded-full", value >= 0 ? "bg-mint" : "bg-rose")}
-                    style={{ width: `${Math.max(3, (Math.abs(value) / maxAbs) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="subtle-panel apple-card-sm mt-5 p-5 text-sm text-titanium">{emptyLabel}</div>
-      )}
-      <p className="mt-4 text-[11px] text-titanium">
-        {tx(locale, "Same-asset positions across sources are aggregated first.")}
-      </p>
-    </section>
-  );
-}
-
-function SettingsView({
-  ledgerCurrency,
-  userId,
-  biometricAvailable,
-  biometricLock,
-  demo,
-  displayCurrency,
-  locale,
-  market,
-  nativePlatform,
-  paymentReminders,
-  t,
-  onBiometricLockChange,
-  onDeleteAccount,
-  onDisplayCurrencyChange,
-  onLocaleChange,
-  onPaymentRemindersChange,
-}: {
-  biometricAvailable: boolean;
-  biometricLock: boolean;
-  demo: boolean;
-  displayCurrency: Currency;
-  locale: Locale;
-  market: MarketResponse | null;
-  nativePlatform: boolean;
-  paymentReminders: boolean;
-  t: ReturnType<typeof getDictionary>;
-  onBiometricLockChange: (next: boolean) => void;
-  onDeleteAccount: () => Promise<void>;
-  onDisplayCurrencyChange: (currency: Currency) => void;
-  onLocaleChange: (locale: Locale) => void;
-  onPaymentRemindersChange: (next: boolean) => void;
-  ledgerCurrency: Currency;
-  userId: string;
-}) {
-  const [deleteConfirmation, setDeleteConfirmation] = useState("");
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
-  const usdRate = market
-    ? displayCurrency === "USD"
-      ? null
-      : market.fx.usdRates[displayCurrency] ?? null
-    : null;
-  return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-      <section className="glass-panel apple-card p-5">
-        <div className="mb-5 flex items-center gap-2">
-          <CircleDollarSign size={20} style={{ color: "var(--accent)" }} />
-          <h3 className="text-xl font-semibold text-ink">{tx(locale, "Appearance")}</h3>
-        </div>
-        <p className="mb-4 text-sm leading-6 text-titanium">{tx(locale, "Choose light, dark, or follow your device setting.")}</p>
-        <ThemeToggle locale={locale} />
-      </section>
-      <ApplePayAutoLog demo={demo} ledgerCurrency={ledgerCurrency} locale={locale} userId={userId} />
-      <section className="glass-panel apple-card p-5">
-        <div className="mb-5 flex items-center gap-2">
-          <Languages size={20} style={{ color: "var(--accent)" }} />
-          <h3 className="text-xl font-semibold text-ink">{t.language}</h3>
-        </div>
-        <label className="block text-sm font-medium text-titanium" htmlFor="settings-language">
-          {t.language}
-        </label>
-        <div className="relative mt-2">
-          <select
-            aria-label={t.language}
-            className="input-control focus-ring min-h-12 w-full appearance-none px-4 pr-11 text-base font-semibold text-ink"
-            id="settings-language"
-            value={locale}
-            onChange={(event) => onLocaleChange(event.target.value as Locale)}
-          >
-            {localeOrder.map((item) => (
-              <option key={item} value={item}>{localeNames[item]}</option>
-            ))}
-          </select>
-          <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-titanium" size={18} />
-        </div>
-      </section>
-      <section className="glass-panel apple-card p-5">
-        <div className="mb-5 flex items-center gap-2">
-          <Globe2 size={20} className="text-mint" />
-          <h3 className="text-xl font-semibold text-ink">{t.baseCurrency}</h3>
-        </div>
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-          {supportedCurrencies.map((item) => (
-            <button
-              className={clsx(
-                "focus-ring rounded-2xl border border-line px-3 py-4 text-center",
-                displayCurrency === item ? "primary-button" : "interactive-muted text-ink",
-              )}
-              key={item}
-              onClick={() => onDisplayCurrencyChange(item)}
-              type="button"
-            >
-              <span className="block text-base font-semibold">{item}</span>
-              <span className="block text-xs opacity-80">{currencySymbols[item]}</span>
-            </button>
-          ))}
-        </div>
-        <p className="mt-4 text-sm leading-6 text-titanium">{t.baseCurrencyHelp}</p>
-        {usdRate !== null && usdRate !== undefined && (
-          <p className="mt-2 text-sm text-titanium">1 USD = {usdRate.toFixed(2)} {displayCurrency}</p>
-        )}
-      </section>
-      <section className="glass-panel apple-card p-5">
-        <div className="mb-5 flex items-center gap-2">
-          <ShieldCheck size={20} className="text-amber" />
-          <h3 className="text-xl font-semibold text-ink">{t.security}</h3>
-        </div>
-        <p className="text-sm leading-6 text-titanium">{tx(locale, "Your account is protected by email sign-in and row-level security.")}</p>
-        {biometricAvailable && (
-          <label className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-4">
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-ink">{tx(locale, "Face ID / Touch ID unlock")}</span>
-              <span className="mt-0.5 block text-xs text-titanium">{tx(locale, "Require biometric authentication to open the app.")}</span>
-            </span>
-            <input
-              checked={biometricLock}
-              className="h-5 w-5 shrink-0"
-              onChange={(event) => onBiometricLockChange(event.target.checked)}
-              type="checkbox"
-            />
-          </label>
-        )}
-        {nativePlatform && (
-          <label className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-4">
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-ink">{tx(locale, "Payment reminders")}</span>
-              <span className="mt-0.5 block text-xs text-titanium">{tx(locale, "Get notified before subscriptions and loan payments are due.")}</span>
-            </span>
-            <input
-              checked={paymentReminders}
-              className="h-5 w-5 shrink-0"
-              onChange={(event) => onPaymentRemindersChange(event.target.checked)}
-              type="checkbox"
-            />
-          </label>
-        )}
-      </section>
-      {!demo && (
-        <section className="glass-panel apple-card border-rose/25 p-5 xl:col-span-2">
-          <div className="mb-3 flex items-center gap-2">
-            <Trash2 size={20} className="text-rose" />
-            <h3 className="text-xl font-semibold text-ink">{tx(locale, "Delete account")}</h3>
-          </div>
-          <p className="max-w-2xl text-sm leading-6 text-titanium">
-            {tx(locale, "This permanently deletes your account and all associated portfolio, wallet, cashflow, budget, subscription, and debt data. This cannot be undone.")}
-          </p>
-          <label className="mt-5 block max-w-md">
-            <span className="text-sm font-medium text-ink">{tx(locale, "Type DELETE to confirm.")}</span>
-            <input
-              className="input-control focus-ring mt-2 w-full px-4 text-ink"
-              value={deleteConfirmation}
-              onChange={(event) => setDeleteConfirmation(event.target.value)}
-              placeholder="DELETE"
-            />
-          </label>
-          {deleteError && <p className="mt-3 text-sm text-rose" role="alert">{deleteError}</p>}
-          <button
-            className="focus-ring mt-5 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose/30 bg-rose/10 px-4 text-sm font-semibold text-rose transition hover:bg-rose/15 disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={deleteConfirmation !== "DELETE" || deleting}
-            onClick={async () => {
-              setDeleting(true);
-              setDeleteError("");
-              try {
-                await onDeleteAccount();
-              } catch (error) {
-                setDeleteError(error instanceof Error ? error.message : tx(locale, "Could not delete this account."));
-                setDeleting(false);
-              }
-            }}
-            type="button"
-          >
-            <Trash2 size={16} />
-            {tx(locale, deleting ? "Deleting account..." : "Delete account permanently")}
-          </button>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function HoldingsTable({
-  enriched,
-  locale,
-  t,
-  onDelete,
-  onEdit,
-  onSell,
-}: {
-  enriched: EnrichedHolding[];
-  locale: Locale;
-  t: ReturnType<typeof getDictionary>;
-  onDelete: (id: string) => void;
-  onEdit: (holding: Holding) => void;
-  onSell?: (holding: EnrichedHolding) => void;
-}) {
-  const money = useMoney();
-
-  if (!enriched.length) {
-    return <div className="subtle-panel apple-card-sm p-8 text-center text-titanium">{t.noInvestmentHoldings}</div>;
-  }
-
-  return (
-    <div className="overflow-x-auto rounded-[18px] border border-line">
-      <table className="w-full min-w-[930px] border-collapse text-left text-sm">
-        <thead className="bg-white/5 text-xs uppercase tracking-[0.08em] text-titanium">
-          <tr>
-            <th className="w-[230px] px-4 py-3">{t.symbol}</th>
-            <th className="w-[145px] px-4 py-3 text-right">{t.netGain}</th>
-            <th className="w-[130px] px-4 py-3 text-right">{t.currentPrice}</th>
-            <th className="w-[120px] px-4 py-3 text-right">{t.quantity}</th>
-            <th className="w-[140px] px-4 py-3 text-right">{t.averageCost}</th>
-            <th className="w-[110px] px-4 py-3 text-right"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {enriched.map((holding) => (
-            <tr key={holding.id} className="border-t border-line transition hover:bg-white/5">
-              <td className="px-4 py-4">
-                <span className="block font-semibold text-ink">{holding.symbol}</span>
-                <span className="block text-xs text-titanium">{holding.name}</span>
-              </td>
-              <td className={clsx("whitespace-nowrap px-4 py-4 text-right", !holding.gainKnown ? "text-titanium" : holding.gainUsd >= 0 ? "text-mint" : "text-rose")}>
-                {!holding.gainKnown ? <UnknownCostLabel label="N/A" /> : (
-                  <div className="flex items-start justify-end gap-1">
-                    <span>
-                      <span className="block text-base font-semibold">{money.fmtUsd(holding.gainUsd)}</span>
-                      <span className="block text-xs">{formatPercent(holding.gainPercent)}</span>
-                    </span>
-                    {holding.gainEstimated && (
-                      <GainCoverageWarning compact label={t.gainEstimateWarning} text={t.gainEstimateWarning} />
-                    )}
-                  </div>
-                )}
-              </td>
-              <td className="whitespace-nowrap px-4 py-4 text-right text-ink">
-                <CurrentPriceValue holding={holding} unavailableLabel={t.priceUnavailable} />
-              </td>
-              <td className="whitespace-nowrap px-4 py-4 text-right text-ink">{formatHoldingQuantity(holding.quantity, holding.asset_type, locale)}</td>
-              <td className="whitespace-nowrap px-4 py-4 text-right text-ink">
-                <AverageCostValue editLabel={t.averageCost} holding={holding} unknownLabel={t.costUnknown} />
-              </td>
-              <td className="px-4 py-4 text-right">
-                <div className="ml-auto inline-flex overflow-hidden rounded-xl border border-line bg-[var(--surface-muted)] shadow-sm">
-                    {onSell && holding.source_kind !== "wallet" && (
-                      <button
-                        aria-label={`${getRecordSaleLabel(locale)} ${holding.symbol}`}
-                        className="focus-ring grid h-9 w-9 place-items-center text-rose transition hover:bg-rose/10"
-                        onClick={() => onSell(holding)}
-                        title={getRecordSaleLabel(locale)}
-                        type="button"
-                      >
-                        <TrendingDown size={14} />
-                      </button>
-                    )}
-                      <button
-                        aria-label={`${tx(locale, "Edit")} ${holding.symbol}`}
-                        className={clsx("focus-ring grid h-9 w-9 place-items-center text-titanium transition hover:bg-white/10 hover:text-ink", onSell && holding.source_kind !== "wallet" && "border-l border-line")}
-                        onClick={() => onEdit(holding)}
-                        title={tx(locale, "Edit")}
-                        type="button"
-                      >
-                        <Pencil size={14} />
-                      </button>
-                    <button
-                      aria-label={`${t.delete} ${holding.symbol}`}
-                      className="focus-ring grid h-9 w-9 place-items-center border-l border-line text-titanium transition hover:bg-rose/10 hover:text-rose"
-                      onClick={() => onDelete(holding.id)}
-                      title={t.delete}
-                      type="button"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }
@@ -4801,111 +2679,6 @@ function MetricCard({
   return <div className={className}>{content}</div>;
 }
 
-function ChartPanel({ data }: { data: Array<{ name: string; value: number }> }) {
-  const total = data.reduce((sum, entry) => sum + entry.value, 0);
-  const chartLabel = data
-    .map((entry) => `${entry.name} ${total > 0 ? ((entry.value / total) * 100).toFixed(1) : "0.0"}%`)
-    .join(", ");
-
-  return (
-    <div
-      aria-label={chartLabel}
-      className="flex flex-wrap items-center justify-center gap-x-10 gap-y-5"
-      role="img"
-    >
-      <div className="h-60 w-full max-w-[280px] shrink-0">
-        <ResponsiveContainer width="100%" height="100%">
-        <PieChart>
-          <Pie
-            cornerRadius={5}
-            data={data}
-            dataKey="value"
-            innerRadius={68}
-            isAnimationActive={false}
-            label={renderDonutPercentLabel}
-            labelLine={false}
-            outerRadius={101}
-            paddingAngle={2}
-            stroke="none"
-          >
-            {data.map((entry, index) => (
-              <Cell key={entry.name} fill={chartColors[index % chartColors.length]} />
-            ))}
-          </Pie>
-          <Tooltip content={<ChartTooltip />} />
-        </PieChart>
-        </ResponsiveContainer>
-      </div>
-      <div className="grid w-full max-w-sm flex-1 basis-64 gap-2">
-        {data.map((entry, index) => (
-          <div
-            className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-[var(--surface-muted)] px-3.5 py-3 text-sm"
-            key={entry.name}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                className="h-2.5 w-2.5 shrink-0 rounded-full ring-4 ring-white/5"
-                style={{ backgroundColor: chartColors[index % chartColors.length] }}
-              />
-              <span className="truncate font-medium text-titanium">{entry.name}</span>
-            </span>
-            <span className="shrink-0 font-semibold tabular-nums text-ink">
-              {total > 0 ? ((entry.value / total) * 100).toFixed(1) : "0.0"}%
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function renderDonutPercentLabel({ cx, cy, midAngle, middleRadius, outerRadius, percent }: PieLabelRenderProps) {
-  const share = (percent ?? 0) * 100;
-  if (share < 0.1) return null;
-
-  const label = `${share < 10 ? share.toFixed(1) : share.toFixed(0)}%`;
-  const angle = -(Number(midAngle) * Math.PI) / 180;
-  const compact = share >= 4;
-  const radius = compact ? Number(middleRadius) : Number(outerRadius) + 16;
-  const x = Number(cx) + radius * Math.cos(angle);
-  const y = Number(cy) + radius * Math.sin(angle);
-  const labelWidth = Math.max(36, label.length * 7 + 12);
-
-  return (
-    <g pointerEvents="none">
-      {!compact && (
-        <line
-          stroke="rgba(160, 167, 180, 0.8)"
-          strokeWidth={1}
-          x1={Number(cx) + (Number(outerRadius) + 2) * Math.cos(angle)}
-          x2={x}
-          y1={Number(cy) + (Number(outerRadius) + 2) * Math.sin(angle)}
-          y2={y}
-        />
-      )}
-      <rect
-        fill="rgba(15, 23, 42, 0.76)"
-        height={24}
-        rx={8}
-        width={labelWidth}
-        x={x - labelWidth / 2}
-        y={y - 12}
-      />
-      <text
-        dominantBaseline="central"
-        fill="#fff"
-        fontSize={11}
-        fontWeight={700}
-        textAnchor="middle"
-        x={x}
-        y={y}
-      >
-        {label}
-      </text>
-    </g>
-  );
-}
-
 function ChartLegend({ data }: { data: Array<{ name: string; value: number }> }) {
   const money = useMoney();
   return (
@@ -4955,67 +2728,6 @@ function MoneyTooltip({
   );
 }
 
-function ChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{ name: string; value: number }> }) {
-  const money = useMoney();
-  if (!active || !payload?.length) {
-    return null;
-  }
-  const item = payload[0];
-  return (
-    <div className="glass-panel apple-card-sm px-3 py-2 text-sm">
-      <p className="text-ink">{item.name}</p>
-      <p className="text-titanium">{money.fmtUsd(item.value)}</p>
-    </div>
-  );
-}
-
-function AverageCostValue({
-  holding,
-  editLabel,
-  onEdit,
-  unknownLabel,
-}: {
-  editLabel: string;
-  holding: EnrichedHolding;
-  onEdit?: (holding: Holding) => void;
-  unknownLabel: string;
-}) {
-  const money = useMoney();
-  const content = holding.cost_known === false
-    ? <UnknownCostLabel label={unknownLabel} />
-    : formatAverageCost(holding, money);
-
-  if (holding.source_kind !== "wallet" || !onEdit) return content;
-
-  return (
-    <button
-      className="focus-ring rounded-full ring-1 ring-transparent transition hover:bg-white/10 hover:ring-line"
-      onClick={() => onEdit(holding)}
-      title={editLabel}
-      type="button"
-    >
-      {content}
-    </button>
-  );
-}
-
-function formatAverageCost(holding: EnrichedHolding, money: MoneyFmt) {
-  return money.fmtAmountFull(holding.average_cost, holding.cost_currency);
-}
-
-function CurrentPriceValue({
-  holding,
-  unavailableLabel,
-}: {
-  holding: EnrichedHolding;
-  unavailableLabel: string;
-}) {
-  const money = useMoney();
-
-  const price = formatCurrentPrice(holding.quote, money);
-  return price ?? <UnknownCostLabel label={unavailableLabel} />;
-}
-
 function getCategoryLabel(categoryId: string, locale: Locale) {
   if (categoryId === totalBudgetCategory) return tx(locale, "Total budget");
   const allCategories = [...cashflowCategories.income, ...cashflowCategories.expense];
@@ -5023,31 +2735,6 @@ function getCategoryLabel(categoryId: string, locale: Locale) {
   if (!category) return categoryId;
   return tx(locale, category.en);
 }
-
-function getRecurringCategoryLabel(categoryId: string, locale: Locale) {
-  const category = recurringCategories.find((item) => item.id === categoryId);
-  if (!category) return categoryId;
-  return locale === "zh" ? category.zh : category.en;
-}
-
-function getSubscriptionUsageLabel(statusId: RecurringExpense["usage_status"], locale: Locale) {
-  const status = subscriptionUsageStatuses.find((item) => item.id === statusId);
-  if (!status) return statusId ?? "";
-  return locale === "zh" ? status.zh : status.en;
-}
-
-function getDebtTypeLabel(typeId: DebtType, locale: Locale) {
-  const type = debtTypes.find((item) => item.id === typeId);
-  if (!type) return typeId;
-  return locale === "zh" ? type.zh : type.en;
-}
-
-function isToday(dateValue: string) {
-  const date = parseDateOnly(dateValue);
-  const now = new Date();
-  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
-}
-
 
 function formatDateOnly(dateValue: string, locale: Locale) {
   return parseDateOnly(dateValue).toLocaleDateString(locale === "zh" ? "zh-TW" : "en-US");
@@ -5057,173 +2744,11 @@ function toDateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function getCalendarDays(selectedDate: string) {
-  const selected = parseDateOnly(selectedDate);
-  const firstOfMonth = new Date(selected.getFullYear(), selected.getMonth(), 1);
-  const start = new Date(firstOfMonth);
-  start.setDate(firstOfMonth.getDate() - firstOfMonth.getDay());
-
-  return Array.from({ length: 42 }, (_, index) => {
-    const date = new Date(start);
-    date.setDate(start.getDate() + index);
-    return date;
-  });
-}
-
-function getCalendarYearOptions(currentYear: number) {
-  return Array.from({ length: 11 }, (_, index) => currentYear - 5 + index);
-}
-
-function getCashflowCalendarEvents(
-  transactions: CashflowTransaction[],
-  recurringExpenses: RecurringExpense[],
-  debts: Debt[],
-  locale: Locale,
-  money: MoneyFmt,
-): CashflowCalendarEvent[] {
-  const visibleMonthKeys = new Set(getRecentMonthKeys(12).concat(getFutureMonthKeys(12)));
-  const events: CashflowCalendarEvent[] = [];
-
-  transactions.forEach((transaction) => {
-    events.push({
-      amount: `${transaction.transaction_type === "income" ? "+" : "-"}${money.fmtAmount(transaction.amount, transaction.currency)}`,
-      date: transaction.transaction_date,
-      kind: transaction.transaction_type,
-      label: getCategoryLabel(transaction.category, locale),
-      title: transaction.description,
-    });
-  });
-
-  recurringExpenses
-    .filter((expense) => expense.is_active)
-    .forEach((expense) => {
-      const dueDate = parseDateOnly(expense.next_due_date);
-      if (expense.frequency === "monthly") {
-        visibleMonthKeys.forEach((monthKey) => {
-          const [year, month] = monthKey.split("-").map(Number);
-          const lastDay = new Date(year, month, 0).getDate();
-          const day = Math.min(dueDate.getDate(), lastDay);
-          events.push({
-            amount: money.fmtAmount(expense.amount, expense.currency),
-            date: `${monthKey}-${String(day).padStart(2, "0")}`,
-            kind: "recurring",
-            label: expense.is_subscription ? (tx(locale, "Subscription")) : getRecurringCategoryLabel(expense.category, locale),
-            title: expense.name,
-          });
-        });
-        return;
-      }
-
-      events.push({
-        amount: money.fmtAmount(expense.amount, expense.currency),
-        date: expense.next_due_date,
-        kind: "recurring",
-        label: expense.is_subscription ? (tx(locale, "Subscription")) : getRecurringCategoryLabel(expense.category, locale),
-        title: expense.name,
-      });
-    });
-
-  debts
-    .filter((debt) => debt.is_active)
-    .forEach((debt) => {
-      events.push({
-        amount: money.fmtAmount(debt.minimum_payment, debt.currency),
-        date: debt.next_payment_date,
-        kind: "debt",
-        label: getDebtTypeLabel(debt.debt_type, locale),
-        title: debt.name,
-      });
-    });
-
-  return events.sort((a, b) => a.date.localeCompare(b.date));
-}
-
-function calendarEventDotClass(kind: CashflowCalendarEvent["kind"]) {
-  if (kind === "income") return "bg-mint";
-  if (kind === "expense") return "bg-rose";
-  if (kind === "recurring") return "bg-[var(--accent)]";
-  return "bg-titanium";
-}
-
-function calendarEventTextClass(kind: CashflowCalendarEvent["kind"]) {
-  if (kind === "income") return "text-mint";
-  if (kind === "expense") return "text-rose";
-  if (kind === "recurring") return "text-ink";
-  return "text-titanium";
-}
-
-function formatCashflowTotals(transactions: CashflowTransaction[], type: CashflowType, money: MoneyFmt) {
-  return formatCurrencyBuckets(money,
-    transactions
-      .filter((transaction) => transaction.transaction_type === type)
-      .reduce<Record<Currency, number>>((acc, transaction) => {
-        acc[transaction.currency] = (acc[transaction.currency] ?? 0) + transaction.amount;
-        return acc;
-      }, emptyCurrencyBuckets()),
-  );
-}
-
-function formatNetCashflow(transactions: CashflowTransaction[], money: MoneyFmt) {
-  return formatCurrencyBuckets(money,
-    transactions.reduce<Record<Currency, number>>((acc, transaction) => {
-      const sign = transaction.transaction_type === "income" ? 1 : -1;
-      acc[transaction.currency] = (acc[transaction.currency] ?? 0) + transaction.amount * sign;
-      return acc;
-    }, emptyCurrencyBuckets()),
-  );
-}
-
-function formatRecurringMonthlyTotal(expenses: RecurringExpense[], money: MoneyFmt) {
-  return formatCurrencyBuckets(money,
-    expenses.reduce<Record<Currency, number>>((acc, expense) => {
-      const monthlyAmount = expense.frequency === "monthly" ? expense.amount : expense.amount / 12;
-      acc[expense.currency] = (acc[expense.currency] ?? 0) + monthlyAmount;
-      return acc;
-    }, emptyCurrencyBuckets()),
-  );
-}
-
-function formatRecurringAnnualTotal(expenses: RecurringExpense[], money: MoneyFmt) {
-  return formatCurrencyBuckets(money,
-    expenses.reduce<Record<Currency, number>>((acc, expense) => {
-      const annualAmount = expense.frequency === "monthly" ? expense.amount * 12 : expense.amount;
-      acc[expense.currency] = (acc[expense.currency] ?? 0) + annualAmount;
-      return acc;
-    }, emptyCurrencyBuckets()),
-  );
-}
-
-function formatDebtPrincipalTotal(debts: Debt[], money: MoneyFmt) {
-  return formatCurrencyBuckets(money,
-    debts.reduce<Record<Currency, number>>((acc, debt) => {
-      acc[debt.currency] = (acc[debt.currency] ?? 0) + debt.remaining_principal;
-      return acc;
-    }, emptyCurrencyBuckets()),
-  );
-}
-
-function formatDebtMonthlyPaymentTotal(debts: Debt[], money: MoneyFmt) {
-  return formatCurrencyBuckets(money,
-    debts.reduce<Record<Currency, number>>((acc, debt) => {
-      acc[debt.currency] = (acc[debt.currency] ?? 0) + debt.minimum_payment;
-      return acc;
-    }, emptyCurrencyBuckets()),
-  );
-}
-
 type BudgetRow = {
   budget: MonthlyBudget;
   spent: number;
   remaining: number;
   percentUsed: number;
-};
-
-type CashflowCalendarEvent = {
-  amount: string;
-  date: string;
-  kind: "income" | "expense" | "recurring" | "debt";
-  label: string;
-  title: string;
 };
 
 function getBudgetRows(budgets: MonthlyBudget[], transactions: CashflowTransaction[], locale: Locale): BudgetRow[] {
@@ -5486,47 +3011,20 @@ function compactUsd(value: number) {
 }
 
 
-function formatRecurringAnnualizedAmount(expense: RecurringExpense, money: MoneyFmt) {
-  const annualAmount = expense.frequency === "monthly" ? expense.amount * 12 : expense.amount;
-  return money.fmtAmount(annualAmount, expense.currency);
-}
+const purchaseDateWarning: Record<Locale, string> = {
+  en: "The purchase was saved, but dated today. Please run supabase/migrations/0023_purchase_date.sql in Supabase SQL Editor.",
+  es: "La compra se guardó con fecha de hoy. Ejecuta supabase/migrations/0023_purchase_date.sql en Supabase SQL Editor.",
+  ja: "購入は保存されましたが、日付は今日になっています。Supabase SQL Editor で supabase/migrations/0023_purchase_date.sql を実行してください。",
+  ko: "매수는 저장됐지만 날짜는 오늘로 기록됐습니다. Supabase SQL Editor에서 supabase/migrations/0023_purchase_date.sql을 실행하세요.",
+  zh: "這筆買進已經存好，但日期記成今天。請在 Supabase SQL Editor 執行 supabase/migrations/0023_purchase_date.sql。",
+};
 
-function daysUntil(dateValue: string) {
-  const dueDate = parseDateOnly(dateValue);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  dueDate.setHours(0, 0, 0, 0);
-  return Math.ceil((dueDate.getTime() - today.getTime()) / 86_400_000);
-}
-
-function UnknownCostLabel({ label }: { label: string }) {
-  return (
-    <span className="inline-flex items-center rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-titanium">
-      {label}
-    </span>
-  );
-}
-
-function AllocationRow({ holding }: { holding: EnrichedHolding }) {
-  return (
-    <div>
-      <div className="mb-2 flex justify-between text-sm">
-        <span className="text-ink">{holding.symbol}</span>
-        <span className="text-titanium">{holding.allocationPercent.toFixed(1)}%</span>
-      </div>
-      <div className="h-2 rounded-full bg-white/10">
-        <div className="h-2 rounded-full" style={{ width: `${Math.min(100, holding.allocationPercent)}%`, background: "linear-gradient(90deg, var(--gold-light), var(--gold-base))" }} />
-      </div>
-    </div>
-  );
-}
-
-const savedNoticeCopy: Record<Locale, Record<"holding" | "income" | "expense" | "updated" | "deleted", string>> = {
-  en: { holding: "Holding saved", income: "Income added", expense: "Expense added", updated: "Record updated", deleted: "Record deleted" },
-  es: { holding: "Posición guardada", income: "Ingreso añadido", expense: "Gasto añadido", updated: "Registro actualizado", deleted: "Registro eliminado" },
-  ja: { holding: "保有銘柄を保存しました", income: "収入を追加しました", expense: "支出を追加しました", updated: "記録を更新しました", deleted: "記録を削除しました" },
-  ko: { holding: "보유 종목을 저장했어요", income: "수입이 추가되었습니다", expense: "지출이 추가되었습니다", updated: "기록이 수정되었습니다", deleted: "기록이 삭제되었습니다" },
-  zh: { holding: "持倉已儲存", income: "收入已新增", expense: "支出已新增", updated: "紀錄已更新", deleted: "紀錄已刪除" },
+const savedNoticeCopy: Record<Locale, Record<"holding" | "sale" | "income" | "expense" | "added" | "updated" | "deleted", string>> = {
+  en: { holding: "Holding saved", sale: "Sale recorded", income: "Income added", expense: "Expense added", added: "Added", updated: "Record updated", deleted: "Record deleted" },
+  es: { holding: "Posición guardada", sale: "Venta registrada", income: "Ingreso añadido", expense: "Gasto añadido", added: "Añadido", updated: "Registro actualizado", deleted: "Registro eliminado" },
+  ja: { holding: "保有銘柄を保存しました", sale: "売却を記録しました", income: "収入を追加しました", expense: "支出を追加しました", added: "追加しました", updated: "記録を更新しました", deleted: "記録を削除しました" },
+  ko: { holding: "보유 종목을 저장했어요", sale: "매도를 기록했어요", income: "수입이 추가되었습니다", expense: "지출이 추가되었습니다", added: "추가되었습니다", updated: "기록이 수정되었습니다", deleted: "기록이 삭제되었습니다" },
+  zh: { holding: "持倉已儲存", sale: "賣出已記錄", income: "收入已新增", expense: "支出已新增", added: "已加進去", updated: "紀錄已更新", deleted: "紀錄已刪除" },
 };
 
 function savedNotice(locale: Locale, kind: keyof (typeof savedNoticeCopy)["en"]) {

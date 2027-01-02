@@ -89,6 +89,13 @@ export function formatCurrencyBuckets(money: MoneyFmt, values: CurrencyBuckets) 
   return money.fmtUsd(currencyBucketsToUsd(values, money.fx));
 }
 
+/** Writes amounts out in full, as on paper: $16,710 rather than $16.7K. */
+export function createWholeMoney(money: MoneyFmt): MoneyFmt {
+  const fmtUsd = (valueUsd: number) => formatWholeUsd(money, valueUsd);
+  const fmtAmount = (value: number, from: Currency) => fmtUsd(convertAmount(value, from, "USD", money.fx));
+  return { ...money, fmtUsd, fmtAmount, fmtAmountFull: fmtAmount };
+}
+
 /** The ledger shows every amount in one currency only, so the original-currency suffix is dropped. */
 export function createLedgerMoney(ledgerCurrency: Currency, fx: CurrencyFxInput): MoneyFmt {
   const money = createMoney(ledgerCurrency, fx);

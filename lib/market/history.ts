@@ -1,5 +1,6 @@
 export type DailyCloses = {
   currency: string;
+  isFund?: boolean;
   /** Exchange-local trading date (YYYY-MM-DD) → close in `currency`. */
   closes: Map<string, number>;
 };
@@ -7,7 +8,7 @@ export type DailyCloses = {
 type YahooChart = {
   chart?: {
     result?: Array<{
-      meta?: { currency?: string; gmtoffset?: number };
+      meta?: { currency?: string; gmtoffset?: number; instrumentType?: string };
       timestamp?: number[];
       indicators?: { quote?: Array<{ close?: Array<number | null> }> };
     }>;
@@ -36,7 +37,7 @@ export async function fetchDailyCloses(symbol: string, range = "1y"): Promise<Da
     });
     if (!closes.size) return null;
     const isTaiwan = symbol.endsWith(".TW") || symbol.endsWith(".TWO");
-    return { currency: (isTaiwan ? "TWD" : result?.meta?.currency ?? "USD").toUpperCase(), closes };
+    return { currency: (isTaiwan ? "TWD" : result?.meta?.currency ?? "USD").toUpperCase(), isFund: result?.meta?.instrumentType === "ETF", closes };
   } catch {
     return null;
   }
