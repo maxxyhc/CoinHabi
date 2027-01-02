@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { Coins, Ellipsis, Plus } from "lucide-react";
+import { Coins, Ellipsis, Mail, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cluster, SpendingWheel } from "@/components/ledger-cluster";
 import type { DeskArt } from "@/components/ledger-desk-art";
@@ -24,6 +24,7 @@ import { createWholeMoney } from "@/lib/money";
 import { buildPaymentSchedule, localDateKey, nextPayment } from "@/lib/payment-schedule";
 import { guessCategory, parseQuickEntry } from "@/lib/quick-entry";
 import type { CashflowTransaction, CashflowTransactionInput, Currency, Debt, DebtInput, Locale, MonthlyBudget, RecurringExpense, RecurringExpenseInput } from "@/lib/types";
+import { totalBudgetCategory } from "@/lib/types";
 
 const inkOf = expenseInks([]);
 const INCOME_INK = "#166534";
@@ -55,6 +56,8 @@ type EntryProps = {
   form: CashflowTransactionInput;
   ledgerCurrency: Currency;
   locale: Locale;
+  /** Envelopes the user named, offered as categories so spending reaches them. */
+  ownCategories: string[];
   /** Counts how often a bill or debt was opened in the form, which then comes into view. */
   opens: number;
   plan: Plan;
@@ -68,7 +71,7 @@ type EntryProps = {
 };
 
 /** The desktop ledger drawn as one of four objects. Entry, receipt, calendar and bills are the same in all of them. */
-export function LedgerDesk(props: Omit<EntryProps, "opens" | "plan" | "saves" | "onDelete" | "onPlan" | "onSave"> & {
+export function LedgerDesk(props: Omit<EntryProps, "opens" | "ownCategories" | "plan" | "saves" | "onDelete" | "onPlan" | "onSave"> & {
   budgets: MonthlyBudget[];
   debts: Debt[];
   recurringExpenses: RecurringExpense[];
@@ -194,9 +197,13 @@ function Desk({ budgets, debts, recurringExpenses, style, transactions, onDelete
     selectDate(date);
   }
 
+  const ownCategories = budgets
+    .filter((budget) => budget.month.slice(0, 7) === form.transaction_date.slice(0, 7) && budget.category !== totalBudgetCategory && budget.category !== otherExpense && isOtherExpense(budget.category))
+    .map((budget) => budget.category);
   const entryProps: EntryProps = {
     ...entry,
     opens,
+    ownCategories,
     plan,
     saves,
     onDelete: async () => {
@@ -406,7 +413,7 @@ function Jar({ art }: { art: DeskArt }) {
 }
 
 /** One key per category, income last. A repeating bill has its own set, and a debt picks its type from a list. */
-function CategoryKeys({ form, locale, plan, round = false, onPick, onPlan, onUpdateForm }: Pick<EntryProps, "form" | "locale" | "plan" | "onPlan" | "onUpdateForm"> & { round?: boolean; onPick?: () => void }) {
+function CategoryKeys({ form, locale, ownCategories, plan, round = false, onPick, onPlan, onUpdateForm }: Pick<EntryProps, "form" | "locale" | "ownCategories" | "plan" | "onPlan" | "onUpdateForm"> & { round?: boolean; onPick?: () => void }) {
   const c = deskCopy[locale];
   const income = form.transaction_type === "income";
   if (plan.kind === "debt") return null;
@@ -421,7 +428,8 @@ function CategoryKeys({ form, locale, plan, round = false, onPick, onPlan, onUpd
     );
   }
   const keys = [
-    ...expenseCategories.map(({ id }) => ({ id: id as string, Icon: categoryIcons[id] ?? Ellipsis, ink: inkOf(id), label: id === otherExpense ? c.other : expenseCategoryLabel(id, locale), on: !income && (form.category === id || (id === otherExpense && isOtherExpense(form.category))) })),
+    ...expenseCategories.map(({ id }) => ({ id: id as string, Icon: categoryIcons[id] ?? Ellipsis, ink: inkOf(id), label: id === otherExpense ? c.other : expenseCategoryLabel(id, locale), on: !income && (form.category === id || (id === otherExpense && isOtherExpense(form.category) && !ownCategories.includes(form.category))) })),
+    ...ownCategories.map((id) => ({ id, Icon: Mail, ink: inkOf(id), label: id, on: !income && form.category === id })),
     { id: "income", Icon: Coins, ink: INCOME_INK, label: tx(locale, "Income"), on: income },
   ];
   return (
@@ -451,7 +459,7 @@ function CategoryKeys({ form, locale, plan, round = false, onPick, onPlan, onUpd
 }
 
 /** What a category still needs: which income, or a name typed under "Other". */
-function CategoryDetail({ form, locale, onUpdateForm }: Pick<EntryProps, "form" | "locale" | "onUpdateForm">) {
+function CategoryDetail({ form, locale, ownCategories, onUpdateForm }: Pick<EntryProps, "form" | "locale" | "ownCategories" | "onUpdateForm">) {
   const c = deskCopy[locale];
   if (form.transaction_type === "income") {
     return (
@@ -460,7 +468,7 @@ function CategoryDetail({ form, locale, onUpdateForm }: Pick<EntryProps, "form" 
       </select>
     );
   }
-  return isOtherExpense(form.category) ? <OtherCategoryInput category={form.category} locale={locale} onChange={(category) => onUpdateForm("category", category)} /> : null;
+  return isOtherExpense(form.category) && !ownCategories.includes(form.category) ? <OtherCategoryInput category={form.category} locale={locale} onChange={(category) => onUpdateForm("category", category)} /> : null;
 }
 
 function NoteAndEdit({ demo, editingId, form, locale, plan, onDelete, onReset, onUpdateForm }: EntryProps) {
@@ -542,8 +550,8 @@ function Entry(props: EntryProps & { action: React.ReactNode }) {
           {form.currency !== ledgerCurrency && <small>{form.currency}</small>}
         </label>
       </div>
-      <CategoryKeys form={form} locale={locale} plan={plan} onPlan={onPlan} onUpdateForm={onUpdateForm} />
-      {plan.kind === "once" ? <CategoryDetail form={form} locale={locale} onUpdateForm={onUpdateForm} /> : <PlanFields locale={locale} plan={plan} onPlan={onPlan} />}
+      <CategoryKeys form={form} locale={locale} ownCategories={props.ownCategories} plan={plan} onPlan={onPlan} onUpdateForm={onUpdateForm} />
+      {plan.kind === "once" ? <CategoryDetail form={form} locale={locale} ownCategories={props.ownCategories} onUpdateForm={onUpdateForm} /> : <PlanFields locale={locale} plan={plan} onPlan={onPlan} />}
       <NoteAndEdit {...props} />
       <button className="focus-ring desk-entry__save" disabled={saving} type="submit">{editingId || plan.source ? c.update : plan.kind === "once" ? action : planCopy[locale].save}</button>
     </form>
@@ -604,8 +612,8 @@ function TypeMachine(props: EntryProps) {
         {form.currency !== ledgerCurrency && <small>{form.currency}</small>}
       </div>
       <Hint form={form} locale={locale} missing={tried ? missingFrom(form, plan.kind) : null} plan={plan} />
-      <CategoryKeys form={form} locale={locale} onPick={() => setPicked(true)} plan={plan} onPlan={onPlan} onUpdateForm={onUpdateForm} round />
-      {plan.kind === "once" ? <CategoryDetail form={form} locale={locale} onUpdateForm={onUpdateForm} /> : <PlanFields locale={locale} plan={plan} onPlan={onPlan} />}
+      <CategoryKeys form={form} locale={locale} ownCategories={props.ownCategories} onPick={() => setPicked(true)} plan={plan} onPlan={onPlan} onUpdateForm={onUpdateForm} round />
+      {plan.kind === "once" ? <CategoryDetail form={form} locale={locale} ownCategories={props.ownCategories} onUpdateForm={onUpdateForm} /> : <PlanFields locale={locale} plan={plan} onPlan={onPlan} />}
       <NoteAndEdit {...props} />
       <button className="focus-ring desk-machine__bar" disabled={saving} type="submit">{editingId || plan.source ? c.update : plan.kind === "once" ? c.actions.typewriter : planCopy[locale].save}</button>
     </form>

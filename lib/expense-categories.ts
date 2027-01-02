@@ -20,6 +20,12 @@ export function isOtherExpense(category: string) {
   return category === otherExpense || !expenseCategories.some((item) => item.id === category);
 }
 
+/** Built-in ids are lowercase, so a capital keeps a typed "food" or "total" from being read as one. */
+export function typedCategory(text: string) {
+  const name = text.trim();
+  return name ? name[0].toUpperCase() + name.slice(1) : otherExpense;
+}
+
 export function expenseCategoryLabel(category: string, locale: Locale) {
   const known = expenseCategories.find((item) => item.id === category);
   if (!known) return category;

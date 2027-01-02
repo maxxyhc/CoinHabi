@@ -13,9 +13,9 @@ import type { CashflowTransaction, Locale } from "@/lib/types";
 import { financialCopy } from "./financial-summary-copy";
 import { useMoney } from "./money-context";
 
-const categoryNames: Record<string, string> = { salary: "Salary", bonus: "Bonus", side_income: "Side income", investment_income: "Investment income", other_income: "Other income", food: "Food", transport: "Transport", housing: "Housing", shopping: "Shopping", entertainment: "Entertainment", health: "Health", education: "Education", investment: "Investment", other_expense: "Other expense" };
+export const categoryNames: Record<string, string> = { salary: "Salary", bonus: "Bonus", side_income: "Side income", investment_income: "Investment income", other_income: "Other income", food: "Food", transport: "Transport", housing: "Housing", shopping: "Shopping", entertainment: "Entertainment", health: "Health", education: "Education", investment: "Investment", other_expense: "Other expense" };
 
-const streamStyles: Record<string, { color: string; icon: LucideIcon }> = {
+export const streamStyles: Record<string, { color: string; icon: LucideIcon }> = {
   food: { color: "#e58a5b", icon: Utensils },
   transport: { color: "#5fa8d3", icon: Car },
   housing: { color: "#c98bd0", icon: House },
@@ -49,7 +49,7 @@ function monthKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function usePrefersReducedMotion() {
+export function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -62,7 +62,7 @@ function usePrefersReducedMotion() {
 }
 
 /** Eases every stream from its last drawn width to its new one, so changing month reshapes the river instead of redrawing it. */
-function useEasedValues(target: Record<string, number>, reduced: boolean, replay: number) {
+export function useEasedValues(target: Record<string, number>, reduced: boolean, replay: number) {
   const [values, setValues] = useState(target);
   const drawn = useRef(target);
   const lastReplay = useRef(replay);

@@ -1,9 +1,7 @@
 import {
   convertAmount,
-  currencyBucketsToUsd,
   formatCurrency,
   formatUsdIn,
-  type CurrencyBuckets,
   type CurrencyFxInput,
 } from "@/lib/calculations";
 import { supportedCurrencies } from "@/lib/types";
@@ -84,10 +82,6 @@ export function formatWholeUsd(money: MoneyFmt, valueUsd: number) {
 }
 
 export const defaultMoney = createMoney("USD", 1 / 32);
-
-export function formatCurrencyBuckets(money: MoneyFmt, values: CurrencyBuckets) {
-  return money.fmtUsd(currencyBucketsToUsd(values, money.fx));
-}
 
 /** Writes amounts out in full, as on paper: $16,710 rather than $16.7K. */
 export function createWholeMoney(money: MoneyFmt): MoneyFmt {

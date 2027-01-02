@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { otherExpense } from "@/lib/expense-categories";
+import { otherExpense, typedCategory } from "@/lib/expense-categories";
 import type { Locale } from "@/lib/types";
 
 const copy: Record<Locale, { label: string; placeholder: string }> = {
@@ -23,9 +23,7 @@ export function OtherCategoryInput({ category, locale, onChange }: { category: s
       maxLength={20}
       onChange={(event) => {
         setText(event.target.value);
-        const name = event.target.value.trim();
-        // Built-in ids are lowercase, so a capital keeps a typed "food" or "total" from being read as one.
-        onChange(name ? name[0].toUpperCase() + name.slice(1) : otherExpense);
+        onChange(typedCategory(event.target.value));
       }}
       placeholder={copy[locale].placeholder}
       value={text}

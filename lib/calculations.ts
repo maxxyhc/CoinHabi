@@ -1,10 +1,7 @@
 import { inferStockMetadata } from "@/lib/market/finnhub";
-import { supportedCurrencies } from "@/lib/types";
 import type {
   AssetType,
-  CashflowTransaction,
   Currency,
-  Debt,
   EnrichedHolding,
   GainCalculationMode,
   Holding,
@@ -12,7 +9,6 @@ import type {
   InvestmentTransaction,
   MarketResponse,
   MarketQuote,
-  RecurringExpense,
 } from "@/lib/types";
 
 export type CurrencyFxInput = number | Partial<MarketResponse["fx"]>;
@@ -300,36 +296,8 @@ function fallbackPriceUsd(holding: Holding, fx: CurrencyFxInput) {
   return currencyAmountToUsd(holding.average_cost, holding.cost_currency, fx);
 }
 
-export type CurrencyBuckets = Record<Currency, number>;
-
-export type MonthlyCashflowOverview = {
-  income: CurrencyBuckets;
-  expenses: CurrencyBuckets;
-  recurring: CurrencyBuckets;
-  debtPayments: CurrencyBuckets;
-  leftover: CurrencyBuckets;
-  pressureRatio: number;
-};
-
 export function parseDateOnly(dateValue: string) {
   return new Date(`${dateValue}T00:00:00`);
-}
-
-export function isSameMonth(dateValue: string) {
-  const date = parseDateOnly(dateValue);
-  const now = new Date();
-  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
-}
-
-export function emptyCurrencyBuckets(): CurrencyBuckets {
-  return supportedCurrencies.reduce((acc, currency) => {
-    acc[currency] = 0;
-    return acc;
-  }, {} as CurrencyBuckets);
-}
-
-export function currencyBucketTotal(values: CurrencyBuckets) {
-  return Object.values(values).reduce((sum, value) => sum + value, 0);
 }
 
 export function currencyAmountToUsd(value: number, currency: Currency, fxInput: CurrencyFxInput) {
@@ -353,13 +321,6 @@ export function currencyAmountToUsd(value: number, currency: Currency, fxInput: 
   if (currency === "JPY") return value * fx.jpyToUsd;
   if (currency === "KRW") return value * fx.krwToUsd;
   return value;
-}
-
-export function currencyBucketsToUsd(values: CurrencyBuckets, fxInput: CurrencyFxInput) {
-  return (Object.entries(values) as Array<[Currency, number]>).reduce(
-    (sum, [currency, value]) => sum + currencyAmountToUsd(value, currency, fxInput),
-    0,
-  );
 }
 
 export const currencySymbols: Record<Currency, string> = {
@@ -411,47 +372,3 @@ export function convertAmount(value: number, fromCurrency: Currency, displayCurr
   return usdToCurrency(currencyAmountToUsd(value, fromCurrency, fxInput), displayCurrency, fxInput);
 }
 
-export function getMonthlyCashflowOverview(
-  transactions: CashflowTransaction[],
-  recurringExpenses: RecurringExpense[],
-  debts: Debt[],
-): MonthlyCashflowOverview {
-  const income = emptyCurrencyBuckets();
-  const expenses = emptyCurrencyBuckets();
-  const recurring = emptyCurrencyBuckets();
-  const debtPayments = emptyCurrencyBuckets();
-
-  transactions.forEach((transaction) => {
-    if (transaction.transaction_type === "income") {
-      income[transaction.currency] += transaction.amount;
-    } else {
-      expenses[transaction.currency] += transaction.amount;
-    }
-  });
-
-  recurringExpenses.forEach((expense) => {
-    const monthlyAmount = expense.frequency === "monthly" ? expense.amount : expense.amount / 12;
-    recurring[expense.currency] += monthlyAmount;
-  });
-
-  debts.forEach((debt) => {
-    debtPayments[debt.currency] += debt.minimum_payment;
-  });
-
-  const leftover = emptyCurrencyBuckets();
-  (Object.keys(leftover) as Currency[]).forEach((currency) => {
-    leftover[currency] = income[currency] - expenses[currency] - recurring[currency] - debtPayments[currency];
-  });
-
-  const incomeTotal = currencyBucketTotal(income);
-  const fixedTotal = currencyBucketTotal(recurring) + currencyBucketTotal(debtPayments);
-
-  return {
-    income,
-    expenses,
-    recurring,
-    debtPayments,
-    leftover,
-    pressureRatio: incomeTotal > 0 ? (fixedTotal / incomeTotal) * 100 : 0,
-  };
-}
